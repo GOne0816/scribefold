@@ -1,0 +1,12 @@
+# Gradle wrapper scripts/JAR are required by fresh checkouts; keep them in Git.
+/.gradle
+/captures/
+/local.properties
+GeneratedPluginRegistrant.java
+.cxx/
+
+# Remember to never publicly share your keystore.
+# See https://flutter.dev/to/reference-keystore
+key.properties
+**/*.keystore
+**/*.jks

@@ -1,0 +1,519 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:scribefold/main.dart';
+import 'package:scribefold/app/theme.dart';
+import 'package:scribefold/features/notes/application/notes_controller.dart';
+import 'package:scribefold/features/notes/domain/note.dart';
+import 'package:scribefold/features/notes/presentation/note_editor.dart';
+import 'package:scribefold/features/help/domain/help_guides.dart';
+import 'package:scribefold/features/help/presentation/help_center.dart';
+import 'package:scribefold/features/help/presentation/support_sheet.dart';
+import 'package:scribefold/features/help/application/app_support.dart';
+import 'package:scribefold/features/settings/settings_sheet.dart';
+import 'package:scribefold/features/settings/preferences.dart';
+import 'package:scribefold/features/settings/account_controller.dart';
+import 'package:scribefold/features/notes/application/sync_engine.dart';
+
+import 'fixed_time.dart';
+import 'ui_test.dart' show MemoryLocalStore;
+import 'visual_consistency_test.dart' show PreviewUser;
+
+void main() {
+  late ProviderContainer container;
+  final copies = <String>[];
+  setUpAll(() async {
+    for (final family in ['SpaceGrotesk', 'JetBrainsMono', 'MaterialIcons']) {
+      await (FontLoader(family)..addFont(
+            rootBundle.load(
+              family == 'MaterialIcons'
+                  ? 'fonts/MaterialIcons-Regular.otf'
+                  : 'assets/fonts/$family.ttf',
+            ),
+          ))
+          .load();
+    }
+    for (final face in ['Regular', 'Bold', 'Italic', 'BoldItalic']) {
+      await (FontLoader(
+        'Roboto',
+      )..addFont(rootBundle.load('assets/fonts/Roboto-$face.ttf'))).load();
+    }
+  });
+  setUp(() async {
+    copies.clear();
+    SharedPreferences.setMockInitialValues({'welcomed': true});
+    container = ProviderContainer(
+      overrides: [
+        localStoreProvider.overrideWithValue(MemoryLocalStore()),
+        preferencesProvider.overrideWithValue(
+          await SharedPreferences.getInstance(),
+        ),
+      ],
+    );
+    await container.read(notesProvider.notifier).load();
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(supportChannel, (call) async {
+      expect(call.method, 'appInfo');
+      return {
+        'version': '1.0.test',
+        'build': '42',
+        'device': 'Sample phone',
+        'android': '36',
+      };
+    });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copies.add((call.arguments as Map)['text'] as String);
+      }
+      return null;
+    });
+  });
+  tearDown(() {
+    container.dispose();
+    final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    m.setMockMethodCallHandler(supportChannel, null);
+    m.setMockMethodCallHandler(SystemChannels.platform, null);
+  });
+  Future<void> launch(
+    WidgetTester t, {
+    bool light = false,
+    bool narrow = false,
+  }) async {
+    t.view.physicalSize = narrow ? const Size(320, 760) : const Size(420, 920);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    addTearDown(t.view.resetViewInsets);
+    if (narrow) {
+      t.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+    }
+    if (light) {
+      await container.read(themeModeProvider.notifier).set(ThemeMode.light);
+    }
+    await t.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const RepaintBoundary(
+          key: ValueKey('help-capture'),
+          child: NexaApp(),
+        ),
+      ),
+    );
+    await t.pumpAndSettle();
+  }
+
+  Future<void> help(WidgetTester t) async {
+    await t.tap(find.byTooltip('Settings and account'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('More'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(find.text('Help & guides'));
+    await t.tap(find.text('Help & guides'));
+    await t.pumpAndSettle();
+  }
+
+  test('practice notes have independent identities and only fictional, bounded content', () {
+    for (final guide in helpGuides.where((g) => g.practice)) {
+      final a = practiceNote(guide.id), b = practiceNote(guide.id);
+      expect(a.id, isNot(b.id));
+      expect(
+        a.blocks
+            .map((b) => b.id)
+            .toSet()
+            .intersection(b.blocks.map((b) => b.id).toSet()),
+        isEmpty,
+      );
+      expect(a.isLocked, false);
+      expect(a.isEmpty, false);
+      expect(Note.fromJson(a.toJson()).toJson(), a.toJson());
+    }
+    expect(helpGuides.where((g) => g.matches('multiply')).single.id, 'tables');
+    expect(helpTopicFor(BlockKind.table), 'tables');
+    expect(helpTopicFor(BlockKind.login), 'details');
+  });
+  test('support uses an allowlist rather than raw error/account details', () {
+    final account = AccountState(
+      user: PreviewUser(),
+      phase: SyncPhase.error,
+      message: 'private password, writer@example.com, path /users/private [upload/data]',
+    );
+    final report = supportReport(
+      const AppSupportInfo(
+        version: '1.0',
+        build: '42',
+        device: 'Sample',
+        android: '36',
+      ),
+      account,
+    );
+    expect(report, contains('upload/data'));
+    expect(report, contains('Sync issue'));
+    for (final secret in [
+      'writer@example.com',
+      'preview',
+      'password',
+      '/users/private',
+    ]) {
+      expect(report, isNot(contains(secret)));
+    }
+    expect(safeSyncCode('[token/private-secret]'), 'none');
+    expect(safeSyncCode('[session/auth]'), 'session/auth');
+    final stamp = AccountState(
+      lastSyncedAt: 123,
+      phase: SyncPhase.offline,
+    ).withRetrying(true);
+    expect(stamp.lastSyncedAt, 123);
+    expect(
+      AppSupportInfo.fromMap({
+        'version': '\n1.0\t',
+        'device': List.filled(200, 'x').join(),
+      }).device.length,
+      80,
+    );
+  });
+  testWidgetsAtFixedTime(
+    'Library keeps folders behind its menu and journal entries in Notes',
+    (t) async {
+      await launch(t, narrow: true);
+      await container
+          .read(notesProvider.notifier)
+          .put(Note(title: 'Morning entry', labels: ['journal']));
+      await t.pumpAndSettle();
+      expect(find.text('Morning entry'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.text('Journal'), findsNothing);
+      for (final folder in ['Locked', 'Archive', 'Trash']) {
+        expect(find.text(folder), findsNothing);
+      }
+      await openLibraryFolder(t, 'Archive');
+      expect(find.text('Morning entry'), findsNothing);
+      expect(find.text('No archived notes'), findsOneWidget);
+      await t.tap(find.byTooltip('Back to notes'));
+      await t.pumpAndSettle();
+      expect(find.text('Morning entry'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Selected accent persists and tints paper without losing AMOLED black',
+    (t) async {
+      await launch(t, narrow: true);
+      await t.tap(find.byTooltip('Settings and account'));
+      await t.pumpAndSettle();
+      final menu = find.byKey(const ValueKey('accent-color'));
+      await t.ensureVisible(menu);
+      await t.tap(menu);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Mint').last);
+      await t.pumpAndSettle();
+
+      final prefs = container.read(preferencesProvider);
+      expect(prefs.getString('app_accent'), 'mint');
+      expect(container.read(accentColorProvider), 'mint');
+      final accentReload = AccentColorController(prefs);
+      addTearDown(accentReload.dispose);
+      expect(accentReload.state, 'mint');
+      final library = nexaTheme(Brightness.dark, accent: 'mint');
+      final paper = notePaperTheme(
+        'violet',
+        brightness: Brightness.dark,
+        appAccent: 'mint',
+      );
+      expect(library.colorScheme.primary, accents['mint']);
+      expect(paper.colorScheme.primary, accents['violet']);
+      final amber = notePaperTheme(
+        'amber',
+        brightness: Brightness.dark,
+        appAccent: 'mint',
+      );
+      expect(amber.colorScheme.primary, accents['amber']);
+      expect(
+        amber.colorScheme.primaryContainer,
+        nexaTheme(
+          Brightness.dark,
+          accent: 'amber',
+        ).colorScheme.primaryContainer,
+      );
+      expect(amber.textSelectionTheme.cursorColor, amber.colorScheme.primary);
+      expect(
+        library.scaffoldBackgroundColor,
+        isNot(nexaTheme(Brightness.dark).scaffoldBackgroundColor),
+      );
+      expect(
+        paper.scaffoldBackgroundColor,
+        isNot(library.scaffoldBackgroundColor),
+      );
+      expect(
+        notePaperTheme(
+          'violet',
+          brightness: Brightness.dark,
+          amoled: true,
+          appAccent: 'mint',
+        ).scaffoldBackgroundColor,
+        Colors.black,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime('Library creates a dated journal entry', (t) async {
+    await launch(t, narrow: true);
+    final date = MaterialLocalizations.of(
+      t.element(find.byTooltip('Library tools')),
+    ).formatFullDate(DateTime(2026, 11, 7));
+    await t.tap(find.byTooltip('Library tools'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('New journal entry'));
+    await t.pumpAndSettle();
+
+    expect(find.byType(NoteEditor), findsOneWidget);
+    final entry = container.read(notesProvider).single;
+    expect(entry.title, date);
+    expect(entry.labels, ['journal']);
+
+    await t.tap(find.byTooltip('Back'));
+    await t.pumpAndSettle();
+    expect(find.text(date), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgetsAtFixedTime(
+    'Home exposes Library outside search, makes sync actionable and keeps empty capture one tap',
+    (t) async {
+      await launch(t, narrow: true);
+      expect(find.text('My notes'), findsOneWidget);
+      final libraryButton = find.byTooltip('Library tools');
+      expect(libraryButton.hitTestable(), findsOneWidget);
+      expect(
+        t.getCenter(libraryButton).dy,
+        lessThan(t.getCenter(find.text('Pinned')).dy),
+      );
+      await t.tap(libraryButton);
+      await t.pumpAndSettle();
+      expect(find.text('Folders'), findsOneWidget);
+      for (final folder in ['Notes', 'Archive', 'Locked', 'Trash']) {
+        expect(find.text(folder).hitTestable(), findsOneWidget);
+      }
+      expect(find.text('Help & guides'), findsNothing);
+      await expectLater(
+        find.byKey(const ValueKey('help-capture')),
+        matchesGoldenFile('goldens/library-menu-compact.png'),
+      );
+      await t.tap(find.byTooltip('Close library'));
+      await t.pumpAndSettle();
+      final search = t.widget<TextField>(find.byKey(const ValueKey('search')));
+      expect(search.decoration!.suffixIcon, isNull);
+      await t.tap(find.text('Local'));
+      await t.pumpAndSettle();
+      expect(find.byType(SettingsSheet), findsOneWidget);
+      expect(find.text('Account & backup'), findsOneWidget);
+      expect(find.text('Appearance'), findsNothing);
+      await t.tap(find.byTooltip('Close settings'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Create a note'));
+      await t.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsOneWidget);
+      expect(t.testTextInput.isVisible, true);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Settings search finds existing controls and survives keyboard/theme changes',
+    (t) async {
+      await launch(t, narrow: true);
+      await t.tap(find.byTooltip('Settings and account'));
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'AMOLED',
+      );
+      await t.pumpAndSettle();
+      t.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await t.pumpAndSettle();
+      expect(find.text('Master PIN & fingerprint'), findsNothing);
+      expect(find.text('AMOLED black'), findsOneWidget);
+      await t.ensureVisible(find.byKey(const ValueKey('amoled-toggle')));
+      await t.tap(find.byKey(const ValueKey('amoled-toggle')));
+      await t.pumpAndSettle();
+      expect(container.read(amoledProvider), true);
+      await t.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'fingerprint',
+      );
+      await t.pumpAndSettle();
+      expect(find.text('Master PIN & fingerprint'), findsOneWidget);
+      expect(find.text('AMOLED black'), findsNothing);
+      await t.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'unmatched query',
+      );
+      await t.pumpAndSettle();
+      expect(find.text('No settings found'), findsOneWidget);
+      await t.tap(find.byTooltip('Clear settings search'));
+      await t.pumpAndSettle();
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Account & backup'), findsNothing);
+      await t.tap(find.text('Account'));
+      await t.pumpAndSettle();
+      expect(find.text('Account & backup'), findsOneWidget);
+      expect(find.text('Master PIN & fingerprint'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Guide search opens a table practice note without modifying existing notes',
+    (t) async {
+      final original = Note(
+        title: 'My existing note',
+        blocks: [NoteBlock.text('Keep this unchanged')],
+      );
+      await container.read(notesProvider.notifier).put(original);
+      final saved = container.read(notesProvider).single.toJson();
+      await launch(t);
+      await help(t);
+      await t.enterText(find.byKey(const ValueKey('help-search')), 'multiply');
+      await t.pumpAndSettle();
+      await t.tap(find.text('Tables & calculations'));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Try it in a sample note'));
+      await t.tap(find.text('Try it in a sample note'));
+      await t.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsOneWidget);
+      expect(container.read(notesProvider).length, 2);
+      expect(
+        container
+            .read(notesProvider)
+            .firstWhere((n) => n.id == original.id)
+            .toJson(),
+        saved,
+      );
+      expect(
+        container
+            .read(notesProvider)
+            .singleWhere((n) => n.id != original.id)
+            .blocks
+            .any((b) => b.kind == BlockKind.table),
+        true,
+      );
+      await t.tap(find.byTooltip('Back').last);
+      await t.pumpAndSettle();
+      expect(find.byType(HelpCenter), findsOneWidget);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Help closes its own route when the workspace changes',
+    (t) async {
+      await launch(t);
+      await help(t);
+      await container.read(notesProvider.notifier).load('another-workspace');
+      await t.pumpAndSettle();
+      expect(find.byType(HelpCenter), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Context help and disabled tools remain discoverable without entering an edit mode',
+    (t) async {
+      final sample = practiceNote('details');
+      await container.read(notesProvider.notifier).put(sample);
+      await launch(t);
+      await t.tap(find.text(sample.title));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Note options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Help with this note'));
+      await t.pumpAndSettle();
+      expect(find.byType(HelpCenter), findsOneWidget);
+      expect(find.text('Details & login cards'), findsOneWidget);
+      await t.tap(find.byTooltip('Close help'));
+      await t.pumpAndSettle();
+      final before = container.read(notesProvider).single.toJson();
+      await t.tap(find.byTooltip('Text formatting'));
+      await t.pump();
+      expect(
+        find.text(
+          'Text formatting: Tap ordinary text or select an editable table cell first.',
+        ),
+        findsOneWidget,
+      );
+      expect(t.testTextInput.isVisible, false);
+      expect(container.read(notesProvider).single.toJson(), before);
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Narrow help keeps practice visible above the keyboard and guides scroll independently',
+    (t) async {
+      await launch(t, narrow: true);
+      await help(t);
+      await t.enterText(find.byKey(const ValueKey('help-search')), 'multiply');
+      t.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Tables & calculations'));
+      await t.pumpAndSettle();
+      final button = find.widgetWithText(
+        FilledButton,
+        'Try it in a sample note',
+      );
+      expect(t.getBottomRight(button).dy, lessThanOrEqualTo(480));
+      expect(t.takeException(), isNull);
+    },
+  );
+  testWidgetsAtFixedTime(
+    'Problem report copies app metadata and user-entered steps without sending anything',
+    (t) async {
+      await launch(t, narrow: true);
+      await t.tap(find.byTooltip('Settings and account'));
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.byKey(const ValueKey('settings-search')),
+        'report',
+      );
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text('Report a problem'));
+      await t.tap(find.text('Report a problem'));
+      await t.pumpAndSettle();
+      expect(find.byType(SupportSheet), findsOneWidget);
+      await t.enterText(
+        find.byKey(const ValueKey('problem-steps')),
+        'Tap a cell then Next',
+      );
+      t.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, 'Copy report'));
+      await t.pumpAndSettle();
+      expect(copies.single, contains('App: 1.0.test (42)'));
+      expect(copies.single, contains('Tap a cell then Next'));
+      expect(copies.single, isNot(contains('guest')));
+      expect(t.takeException(), isNull);
+    },
+  );
+  for (final light in [false, true]) {
+    testWidgetsAtFixedTime(
+      'Help and guide detail remain readable ${light ? 'light' : 'dark'}',
+      (t) async {
+        await launch(t, light: light);
+        await help(t);
+        await expectLater(
+          find.byKey(const ValueKey('help-capture')),
+          matchesGoldenFile('goldens/help-${light ? 'light' : 'dark'}.png'),
+        );
+        await t.tap(find.text('Tables & calculations'));
+        await t.pumpAndSettle();
+        await expectLater(
+          find.byKey(const ValueKey('help-capture')),
+          matchesGoldenFile(
+            'goldens/help-table-${light ? 'light' : 'dark'}.png',
+          ),
+        );
+        expect(t.takeException(), isNull);
+      },
+    );
+  }
+}

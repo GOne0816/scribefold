@@ -1,0 +1,14 @@
+{
+  "indexes": [{
+    "collectionGroup": "notes", "queryScope": "COLLECTION_GROUP",
+    "fields": [
+      {"fieldPath": "isDeleted", "order": "ASCENDING"},
+      {"fieldPath": "isPurged", "order": "ASCENDING"},
+      {"fieldPath": "deletedAt", "order": "ASCENDING"}
+    ]
+  }],
+  "fieldOverrides": [
+    {"collectionGroup": "notes", "fieldPath": "blocks", "indexes": []},
+    {"collectionGroup": "notes", "fieldPath": "title", "indexes": []}
+  ]
+}

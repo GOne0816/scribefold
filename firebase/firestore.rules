@@ -1,0 +1,156 @@
+// Assumed model: users/{uid}/notes/{noteId}, all existing Note fields required.
+// id/title: string; blocks/labels: list; color/tileSize: enum; flags: boolean;
+// createdAt/updatedAt: integer milliseconds; deletedAt: integer or null.
+// Versions: immutable owner-scoped content checkpoints under notes/{noteId}/versions.
+// Required id/noteId/contentJson/contentHash/reason: strings; editedAt/capturedAt:
+// nonnegative integer milliseconds; storedAt: server timestamp. Content is bounded
+// JSON text, validated and hashed again by the app before preview or restore.
+// Retention: client keeps 30; owner may remove old revisions and purged content.
+// Image docs: notes/{noteId}/images/{sha256}; required immutable id (64 hex),
+// width/height (int 1..1920), byteLength (int 1..614400), mime='image/jpeg',
+// or encrypted AES-GCM bytes: mime='application/octet-stream', dimensions=1x1,
+// byteLength 28..614428 (12-byte nonce + ciphertext + 16-byte tag). Same owner paths.
+// bytes (bytes, exact byteLength). Bytes live outside note/history payloads.
+// Intentional bootstrap: the owner may upload bounded image batches before the
+// parent note is first published. Owner-only reads/deletes allow retries and
+// durable cleanup; a purged parent rejects all further image writes.
+// Recovery: users/{uid}/notes/{noteId}/recovery/{sha256(epochBytes)}.
+// Immutable version=1 (int), ownerUid (string <=128), noteId (string <=80),
+// epoch (16-byte base64 string), key (32-byte base64 string). Exact gets only,
+// fresh Google authentication <=5 minutes. Never included in note snapshots.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function valid(noteId) {
+      let n = request.resource.data;
+      return n.keys().hasAll(['id', 'title', 'blocks', 'labels', 'color', 'isPinned', 'isArchived', 'isDeleted', 'isPurged', 'tileSize', 'createdAt', 'updatedAt', 'deletedAt'])
+        && n.keys().hasOnly(['id', 'title', 'blocks', 'labels', 'color', 'isPinned', 'isArchived', 'isDeleted', 'isPurged', 'tileSize', 'createdAt', 'updatedAt', 'deletedAt'])
+        && n.id == noteId && n.id is string && n.id.size() <= 80
+        && n.title is string && n.title.size() <= 50000
+        && n.blocks is list && n.blocks.size() <= 20000
+        && n.labels is list && n.labels.size() <= 1000
+        && n.color in ['violet', 'cyan', 'pink', 'amber', 'blue', 'mint', 'peach', 'coral', 'slate']
+        && n.tileSize in ['auto', 'small', 'wide', 'tall', 'large']
+        && n.isPinned is bool && n.isArchived is bool && n.isDeleted is bool && n.isPurged is bool
+        && n.createdAt is int && n.updatedAt is int && n.createdAt >= 0
+        && n.updatedAt >= n.createdAt && n.updatedAt <= 9999999999999999
+        && (n.deletedAt == null || n.deletedAt is int)
+        && (!n.isDeleted || n.deletedAt is int)
+        && (!n.isPurged || (n.isDeleted && n.title == '' && n.blocks.size() == 0 && n.labels.size() == 0));
+    }
+    // Protection epoch receipt stops older clients from accidentally replacing
+    // ciphertext with stale plaintext. It is public metadata, never an auth key.
+    function locked(n) {
+      return n.blocks.size() == 1 && n.blocks[0] is map
+        && n.blocks[0].keys().hasAll(['kind', 'sealed'])
+        && n.blocks[0].kind == 'encrypted';
+    }
+    function unseals(before, after) {
+      return after.blocks.size() > 0 && after.blocks[0] is map
+        && after.blocks[0].keys().hasAll(['unlockProof'])
+        && after.blocks[0].unlockProof == before.blocks[0].sealed.salt;
+    }
+    function parentExists(uid, noteId) {
+      return exists(/databases/$(database)/documents/users/$(uid)/notes/$(noteId));
+    }
+    function parentActive(uid, noteId) {
+      return parentExists(uid, noteId)
+        && !get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data.isPurged;
+    }
+    function validVersion(noteId, revisionId) {
+      let v = request.resource.data;
+      let fields = ['id', 'noteId', 'contentJson', 'contentHash', 'editedAt', 'capturedAt', 'reason', 'storedAt'];
+      return v.keys().hasAll(fields) && v.keys().hasOnly(fields)
+        && v.id is string && v.id == revisionId && v.id.size() <= 80
+        && v.id.matches('^[0-9]{1,16}_[a-f0-9]{24}$')
+        && v.noteId is string && v.noteId == noteId
+        && v.contentJson is string && v.contentJson.size() > 0 && v.contentJson.size() <= 800000
+        && v.contentHash is string && v.contentHash.matches('^[a-f0-9]{64}$')
+        && v.editedAt is int && v.editedAt >= 0 && v.editedAt <= 9999999999999999
+        && v.capturedAt is int && v.capturedAt >= v.editedAt && v.capturedAt <= 9999999999999999
+        && v.reason in ['automatic', 'beforeRestore', 'remote']
+        && v.storedAt is timestamp;
+    }
+    function validImage(imageId) {
+      let i = request.resource.data;
+      let fields = ['id', 'width', 'height', 'byteLength', 'mime', 'bytes'];
+      return i.keys().hasAll(fields) && i.keys().hasOnly(fields.concat(['unlockProof']))
+        && (!('unlockProof' in i) || (i.mime == 'image/jpeg' && i.unlockProof is string && i.unlockProof.size() == 24))
+        && i.id is string && i.id == imageId && i.id.matches('^[a-f0-9]{64}$')
+        && i.width is int && i.width >= 1 && i.width <= 1920
+        && i.height is int && i.height >= 1 && i.height <= 1920
+        && i.mime is string && i.byteLength is int
+        && ((i.mime == 'image/jpeg' && i.byteLength > 0 && i.byteLength <= 614400)
+          || (i.mime == 'application/octet-stream' && i.width == 1 && i.height == 1
+            && i.byteLength >= 28 && i.byteLength <= 614428))
+        && i.bytes is bytes && i.bytes.size() == i.byteLength;
+    }
+    function imageParentWritable(uid, noteId) {
+      return !parentExists(uid, noteId) || (parentActive(uid, noteId)
+        && (!locked(get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data)
+          || request.resource.data.mime == 'application/octet-stream'
+          || ('unlockProof' in request.resource.data && request.resource.data.unlockProof == get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data.blocks[0].sealed.salt)));
+    }
+    function freshGoogle(uid) {
+      return owner(uid) && request.auth.token.auth_time is int
+        && request.auth.token.auth_time <= request.time.toMillis() / 1000
+        && request.auth.token.auth_time > request.time.toMillis() / 1000 - 300
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function validRecovery(uid, noteId, epochId) {
+      let r = request.resource.data;
+      let fields = ['version', 'ownerUid', 'noteId', 'epoch', 'key'];
+      return r.keys().hasAll(fields) && r.keys().hasOnly(fields)
+        && r.version is int && r.version == 1
+        && r.ownerUid is string && r.ownerUid.size() <= 128 && r.ownerUid == uid
+        && r.noteId is string && r.noteId.size() <= 80 && r.noteId == noteId
+        && epochId.size() == 64 && epochId.matches('^[a-f0-9]{64}$')
+        && r.epoch is string && r.epoch.size() == 24 && r.epoch.matches('^[A-Za-z0-9+/]{22}==$')
+        && r.key is string && r.key.size() == 44 && r.key.matches('^[A-Za-z0-9+/]{43}=$');
+    }
+    match /users/{uid}/notes/{noteId} {
+      allow read: if owner(uid);
+      allow create: if owner(uid) && valid(noteId);
+      allow update: if owner(uid) && valid(noteId)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt >= resource.data.updatedAt
+        && (!resource.data.isPurged || request.resource.data.isPurged)
+        && (!locked(resource.data) || locked(request.resource.data) || request.resource.data.isPurged || unseals(resource.data, request.resource.data));
+      // Retain tombstones to prevent stale offline clients from resurrecting deleted content.
+      allow delete: if false;
+      match /recovery/{epochId} {
+        // Bootstrap before publishing ciphertext; verification then locks note.
+        // Rules enforce auth_time themselves; refreshing a token is insufficient.
+        allow get: if freshGoogle(uid) && (!parentExists(uid, noteId) || parentActive(uid, noteId));
+        allow list: if false;
+        allow create: if freshGoogle(uid) && validRecovery(uid,noteId,epochId)
+          && (!parentExists(uid,noteId) || parentActive(uid,noteId));
+        allow update: if freshGoogle(uid) && validRecovery(uid,noteId,epochId)
+          && request.resource.data == resource.data
+          && (!parentExists(uid,noteId) || parentActive(uid,noteId));
+        // Keep recovery while any locked parent might still need it.
+        allow delete: if owner(uid) && parentExists(uid,noteId)
+          && (get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data.isPurged
+            || !locked(get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data));
+      }
+      match /images/{imageId} {
+        allow read, delete: if owner(uid);
+        allow create: if owner(uid) && validImage(imageId) && imageParentWritable(uid, noteId);
+        // Content-addressed images are immutable; retries repeat exactly the same bytes.
+        allow update: if owner(uid) && validImage(imageId) && imageParentWritable(uid, noteId)
+          && request.resource.data == resource.data;
+      }
+      match /versions/{revisionId} {
+        // Parent tombstones remain readable so explicit cleanup works after purge.
+        allow read, delete: if owner(uid) && parentExists(uid, noteId);
+        allow create: if owner(uid) && parentActive(uid, noteId)
+          && !locked(get(/databases/$(database)/documents/users/$(uid)/notes/$(noteId)).data)
+          && validVersion(noteId, revisionId) && request.resource.data.storedAt == request.time;
+        // Idempotent retries may repeat a write, but cannot change a revision.
+        allow update: if owner(uid) && parentActive(uid, noteId)
+          && validVersion(noteId, revisionId) && request.resource.data == resource.data;
+      }
+    }
+  }
+}

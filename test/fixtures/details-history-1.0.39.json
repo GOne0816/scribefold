@@ -1,0 +1,9 @@
+{
+  "id": "1800000000000_be844e9fc3498ed69a450be7",
+  "noteId": "legacy-note",
+  "contentJson": "{\"title\":\"Legacy Details\",\"blocks\":[{\"id\":\"legacy-block\",\"kind\":\"details\",\"delta\":[{\"insert\":\"\\n\"}],\"checked\":false,\"depth\":0,\"gapAfter\":0,\"details\":{\"rows\":[{\"id\":\"legacy-row\",\"label\":\"Reference\",\"value\":\"00123\"}]}}],\"labels\":[]}",
+  "contentHash": "be844e9fc3498ed69a450be72971dc5c4de1a164f4eeb36abd0e110e6c20911a",
+  "editedAt": 1800000000000,
+  "capturedAt": 1800000000001,
+  "reason": "automatic"
+}

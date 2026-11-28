@@ -1,0 +1,9 @@
+{
+  "id": "42_86ea14d80e4e6d7be580fe32",
+  "noteId": "legacy",
+  "contentJson": "{\"title\":\"Legacy table\",\"blocks\":[{\"id\":\"legacy-table\",\"kind\":\"table\",\"delta\":[{\"insert\":\"\\n\"}],\"checked\":false,\"depth\":0,\"gapAfter\":0,\"table\":{\"hasHeader\":true,\"rows\":[[{\"id\":\"header\",\"delta\":[{\"insert\":\"Cost\\n\"}]}],[{\"id\":\"data\",\"delta\":[{\"insert\":\"12.5\\n\"}]}]]}}],\"labels\":[]}",
+  "contentHash": "86ea14d80e4e6d7be580fe320e977c0a08dcd7755ea042db1b3f92c707c302fb",
+  "editedAt": 42,
+  "capturedAt": 43,
+  "reason": "automatic"
+}

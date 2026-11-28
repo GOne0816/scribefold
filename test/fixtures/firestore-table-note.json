@@ -1,0 +1,90 @@
+{
+  "id": "table-sdk-fixture",
+  "title": "Table SDK fixture",
+  "blocks": [
+    {
+      "id": "table-block",
+      "kind": "table",
+      "delta": [
+        {
+          "insert": "\n"
+        }
+      ],
+      "checked": false,
+      "depth": 0,
+      "gapAfter": 0,
+      "table": {
+        "hasHeader": true,
+        "rows": [
+          {
+            "cells": [
+              {
+                "id": "a",
+                "delta": [
+                  {
+                    "insert": "Item",
+                    "attributes": {
+                      "bold": true
+                    }
+                  },
+                  {
+                    "insert": "\n"
+                  }
+                ]
+              },
+              {
+                "id": "b",
+                "delta": [
+                  {
+                    "insert": "Value"
+                  },
+                  {
+                    "insert": "\n"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "cells": [
+              {
+                "id": "c",
+                "delta": [
+                  {
+                    "insert": "Coffee"
+                  },
+                  {
+                    "insert": "\n"
+                  }
+                ]
+              },
+              {
+                "id": "d",
+                "delta": [
+                  {
+                    "insert": "250"
+                  },
+                  {
+                    "insert": "\n"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "labels": [
+    "fixture"
+  ],
+  "color": "violet",
+  "isPinned": false,
+  "isArchived": false,
+  "isDeleted": false,
+  "isPurged": false,
+  "tileSize": "auto",
+  "createdAt": 1000,
+  "updatedAt": 1001,
+  "deletedAt": null
+}

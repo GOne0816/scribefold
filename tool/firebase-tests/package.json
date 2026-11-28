@@ -1,0 +1,5 @@
+{
+  "name": "nexa-firestore-tests", "private": true, "type": "module",
+  "scripts": {"test": "firebase emulators:exec --config ../../firebase.json --project demo-nexa-notes --only firestore 'node --test rules.test.mjs'"},
+  "devDependencies": {"firebase-tools": "13.35.1", "@firebase/rules-unit-testing": "^4.0.1", "firebase": "^11.0.2"}
+}
