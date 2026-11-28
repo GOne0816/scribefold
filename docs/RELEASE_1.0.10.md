@@ -9,4 +9,4 @@ This is the first Scribefold release published to this repository. Android build
 
 The signed APK was installed as an in-place update on a Samsung Galaxy S23 FE. Its Violet launcher icon, black startup screen and app launch were verified on the device.
 
-Assets include the signed Android APK and its SHA-256 checksum. GitHub repository access is required to download from this release.
+Assets include the signed Android APK and its SHA-256 checksum.
