@@ -25,6 +25,7 @@ import '../domain/note_calendar.dart';
 import '../../settings/preferences.dart';
 import '../domain/note_structure.dart';
 import '../domain/block_merge.dart';
+import '../../sharing/domain/imported_blocks.dart';
 import 'block_tools.dart';
 import 'formatting_toolbar.dart';
 import 'block_editor_tile.dart';
@@ -1786,6 +1787,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
 
   Widget _paperPage(BuildContext context, String syncStatus, Color color) {
     final inset = MediaQuery.viewInsetsOf(context).bottom;
+    final field = loginCaret;
+    final calendarKeyboard =
+        inset > 0 &&
+        field?.focus.hasFocus == true &&
+        note.blocks.any(
+          (block) => block.id == field?.id && block.kind == BlockKind.calendar,
+        );
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, control: true):
@@ -1890,7 +1898,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                   child: Stack(
                     children: [
                       Positioned.fill(
-                        bottom: 0,
+                        bottom: calendarKeyboard ? inset : 0,
                         child: LayoutBuilder(
                           builder: (context, constraints) {
                             final horizontal = constraints.maxWidth > 748
@@ -1926,6 +1934,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                               key: const ValueKey('note-title'),
                                               focusNode: titleFocus,
                                               controller: title,
+                                              textCapitalization:
+                                                  TextCapitalization.sentences,
                                               maxLines: null,
                                               style: const TextStyle(
                                                 fontSize: 34,
@@ -2229,7 +2239,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                           },
                         ),
                       ),
-                      if (!findOpen)
+                      if (!findOpen && !calendarKeyboard)
                         Positioned(
                           left: 0,
                           right: 0,
@@ -2431,6 +2441,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       onMergePrevious: canMergeBlocks(note.blocks, at - 1)
           ? () => _mergeBlock(at - 1)
           : null,
+      onMergeRange:
+          canMergeBlocks(note.blocks, at) && canMergeBlocks(note.blocks, at + 1)
+          ? () => _chooseMergeEnd(at)
+          : null,
       onMergeNext: canMergeBlocks(note.blocks, at)
           ? () => _mergeBlock(at)
           : null,
@@ -2443,6 +2457,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               )
           ? _splitActiveBlock
           : null,
+      onPasteFormatted: _pasteFormatted,
       onPasteBlock: ref.read(blockClipboardProvider)?.owner == workspace
           ? _pasteBlock
           : null,
@@ -2486,10 +2501,72 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     if (next.isGridMenu) _scheduleCaretReveal();
   }
 
-  void _mergeBlock(int first) {
+  Future<void> _chooseMergeEnd(int first) async {
+    final blocks = note.blocks;
+    var last = first;
+    while (canMergeBlocks(blocks, last)) {
+      last++;
+    }
+    final end = await showModalBottomSheet<int>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              title: const Text('Merge through block'),
+              trailing: TextButton(
+                onPressed: () => Navigator.pop(sheet, last),
+                child: Text('All ${last - first + 1}'),
+              ),
+              subtitle: Text(
+                'Start at block ${first + 1}. Choose the last block to include.',
+              ),
+            ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: last - first,
+                itemBuilder: (_, index) {
+                  final target = first + index + 1;
+                  return ListTile(
+                    leading: Text('${target + 1}'),
+                    title: Text(
+                      blocks[target].text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: Text('${index + 2} blocks'),
+                    onTap: () => Navigator.pop(sheet, target),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted ||
+        end == null ||
+        privacyBusy ||
+        vaultSession?.open == false ||
+        ref.read(notesProvider.notifier).owner != workspace ||
+        note.blocks.length <= end) {
+      return;
+    }
+    for (var i = first; i <= end; i++) {
+      if (note.blocks[i].id != blocks[i].id ||
+          (i < end && !canMergeBlocks(note.blocks, i))) {
+        return;
+      }
+    }
+    _mergeBlock(first, through: end);
+  }
+
+  void _mergeBlock(int first, {int? through}) {
     if (!canMergeBlocks(note.blocks, first)) return;
     final caret = note.blocks[first].copyText.length + 2;
-    final blocks = mergeBlocks(note.blocks, first);
+    final blocks = mergeBlocks(note.blocks, first, through: through);
     // Canonicalize before saving. Otherwise Quill's equivalent adjacent inserts
     // could register as a second edit on focus and require two Undo presses.
     final document = q.Document.fromJson(blocks[first].delta);
@@ -2900,6 +2977,57 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         ref.read(notesProvider.notifier).owner != workspace) {
       return;
     }
+    _insertClipboardBlocks(copy.instantiate);
+  }
+
+  Future<void> _pasteFormatted() async {
+    final generation = epoch;
+    ClipboardData? data;
+    try {
+      data = await Clipboard.getData(Clipboard.kTextPlain);
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Clipboard unavailable. Copy the text and try again.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (!mounted ||
+        epoch != generation ||
+        vaultSession?.open == false ||
+        privacyBusy ||
+        ref.read(notesProvider.notifier).owner != workspace) {
+      return;
+    }
+    final text = data?.text;
+    if (text == null ||
+        text.trim().isEmpty ||
+        text.length > 120000 ||
+        '\n'.allMatches(text).length >= 1000) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Copy some text first, up to 120,000 characters and 1,000 lines.',
+          ),
+        ),
+      );
+      return;
+    }
+    final added = importedBlocks(text, null);
+    _insertClipboardBlocks(
+      (depth) => [
+        for (final block in added)
+          block.copyWith(depth: (depth + block.depth).clamp(0, 6)),
+      ],
+    );
+  }
+
+  void _insertClipboardBlocks(List<NoteBlock> Function(int) instantiate) {
     var at = note.blocks.indexWhere((b) => b.id == active);
     if (at < 0 &&
         note.blocks.length == 1 &&
@@ -2908,7 +3036,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       at = 0;
     }
     final depth = at < 0 ? 0 : note.blocks[at].depth;
-    final added = copy.instantiate(depth);
+    final added = instantiate(depth);
     final blocks = [...note.blocks];
     final empty =
         at >= 0 &&

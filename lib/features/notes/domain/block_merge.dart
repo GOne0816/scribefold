@@ -25,15 +25,20 @@ bool canMergeBlocks(List<NoteBlock> blocks, int first) {
 
 /// Keep document order, line breaks, inline attributes, the upper container and
 /// the lower container's trailing spacing. Descendants remain with the result.
-List<NoteBlock> mergeBlocks(List<NoteBlock> blocks, int first) {
+List<NoteBlock> mergeBlocks(List<NoteBlock> blocks, int first, {int? through}) {
   if (!canMergeBlocks(blocks, first)) return blocks;
-  final upper = blocks[first], lower = blocks[first + 1];
+  final end = through ?? first + 1;
+  if (end <= first || end >= blocks.length) return blocks;
+  for (var i = first + 1; i < end; i++) {
+    if (!canMergeBlocks(blocks, i)) return blocks;
+  }
+  final upper = blocks[first], lower = blocks[end];
   return [
     ...blocks.take(first),
     upper.copyWith(
-      delta: [...upper.delta, ...lower.delta],
+      delta: [for (var i = first; i <= end; i++) ...blocks[i].delta],
       gapAfter: lower.gapAfter,
     ),
-    ...blocks.skip(first + 2),
+    ...blocks.skip(end + 1),
   ];
 }

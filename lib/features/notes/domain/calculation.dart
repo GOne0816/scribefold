@@ -35,6 +35,55 @@ class Calculation {
     }
   }
 
+  static final _arithmeticSuffix = RegExp(r'[0-9.()+\-−*/×÷ \t]+$');
+  static final _binaryOperator = RegExp(r'[0-9.)][ \t]*[+\-−*/×÷]');
+  static bool _asciiDigit(int code) => code >= 48 && code <= 57;
+  static final _labelBoundary = RegExp(r'[\s:;,=\[({₹$€£]');
+
+  /// Finish the arithmetic at the end of a line without replacing its label.
+  /// The explicit {{...}} form can also be used between words.
+  static ({int replaceLength, String text})? inlineCompletion(
+    String line,
+    String trigger,
+  ) {
+    final String expression;
+    final int replaceLength;
+    if (trigger == '}') {
+      final start = line.lastIndexOf('{{');
+      if (start < 0 || !line.endsWith('}')) return null;
+      expression = line.substring(start + 2, line.length - 1).trim();
+      replaceLength = line.length - start;
+    } else {
+      final suffix = _arithmeticSuffix.firstMatch(line);
+      if (suffix == null) return null;
+      final candidate = suffix[0]!;
+      // A number attached to a word (for example, 'SKU3150') is part of
+      // the word. Whitespace, punctuation, and currency signs can introduce
+      // an expression.
+      if (suffix.start > 0 &&
+          candidate == candidate.trimLeft() &&
+          !_labelBoundary.hasMatch(line[suffix.start - 1])) {
+        return null;
+      }
+      // Do not calculate a partial operand after a numeric comma.
+      if (suffix.start > 1 &&
+          line[suffix.start - 1] == ',' &&
+          _asciiDigit(line.codeUnitAt(suffix.start - 2))) {
+        return null;
+      }
+      expression = candidate.trim();
+      if (!_binaryOperator.hasMatch(expression)) return null;
+      replaceLength = 0;
+    }
+    final result = evaluate(expression).result;
+    if (result == null) return null;
+    final spacing = line.endsWith(' ') ? '' : ' ';
+    return (
+      replaceLength: replaceLength,
+      text: trigger == '}' ? '$expression = $result' : '$spacing= $result',
+    );
+  }
+
   /// Sum exact source expressions, rather than already-rounded display values.
   static Calculation aggregate(
     Iterable<String> expressions, {

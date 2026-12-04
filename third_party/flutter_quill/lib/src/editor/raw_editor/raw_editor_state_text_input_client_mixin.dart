@@ -83,13 +83,18 @@ mixin RawEditorStateTextInputClientMixin on EditorState
       CupertinoTheme.maybeBrightnessOf(context) ??
       Theme.of(context).brightness;
 
+  TextEditingValue _platformValue(TextEditingValue value) {
+    final text = widget.controller.normalizePlatformInput(value.text);
+    return text == value.text ? value : value.copyWith(text: text);
+  }
+
   void openConnectionIfNeeded() {
     if (!shouldCreateInputConnection) {
       return;
     }
 
     if (!hasConnection) {
-      _lastKnownRemoteTextEditingValue = textEditingValue;
+      _lastKnownRemoteTextEditingValue = _platformValue(textEditingValue);
       _textInputConnection = TextInput.attach(this, _inputConfiguration);
 
       _updateSizeAndTransform();
@@ -173,7 +178,7 @@ mixin RawEditorStateTextInputClientMixin on EditorState
       return;
     }
 
-    final value = textEditingValue;
+    final value = _platformValue(textEditingValue);
 
     // Since we don't keep track of the composing range in value provided
     // by the Controller we need to add it here manually before comparing
@@ -202,7 +207,9 @@ mixin RawEditorStateTextInputClientMixin on EditorState
   void resetDocumentInput({bool newClient = false}) {
     // Composition belongs to one cell/document. Carrying it over lets Android
     // keep its previous composing preview until the next physical keystroke.
-    final value = textEditingValue.copyWith(composing: TextRange.empty);
+    final value = _platformValue(
+      textEditingValue,
+    ).copyWith(composing: TextRange.empty);
     _lastKnownRemoteTextEditingValue = value;
     if (newClient && hasConnection) {
       // Keep the editor/focus and visible IME, but not the old platform ID.
@@ -228,6 +235,8 @@ mixin RawEditorStateTextInputClientMixin on EditorState
       return;
     }
 
+    if (_lastKnownRemoteTextEditingValue == null) return;
+    value = _platformValue(value);
     if (_lastKnownRemoteTextEditingValue == value) {
       // There is no difference between this value and the last known value.
       return;

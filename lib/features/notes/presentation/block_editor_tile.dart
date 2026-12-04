@@ -1,4 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../settings/preferences.dart';
+
 import 'package:flutter_quill/flutter_quill.dart' as q;
 
 import '../domain/note.dart';
@@ -92,11 +96,17 @@ class BlockEditorTile extends StatelessWidget {
           top: 8,
           bottom: 8 + (isLast ? 0 : b.gapAfter.toDouble()),
         ),
-        child: CalendarBlock(
-          calendar: b.calendar!,
-          previousTiffin: previousTiffin,
-          reorderIndex: index,
-          onChanged: onCalendarChanged,
+        child: TextFieldTapRegion(
+          child: Consumer(
+            builder: (context, ref, _) => CalendarBlock(
+              calendar: b.calendar!,
+              previousTiffin: previousTiffin,
+              reorderIndex: index,
+              onChanged: onCalendarChanged,
+              onFieldFocus: onLoginFieldFocus,
+              weekStartsOn: ref.watch(calendarWeekStartProvider),
+            ),
+          ),
         ),
       );
     }
@@ -324,6 +334,8 @@ class BlockEditorTile extends StatelessWidget {
                                           scrollController: scrollController,
                                           config: q.QuillEditorConfig(
                                             editorKey: editorKey,
+                                            textCapitalization:
+                                                controller.capitalization,
                                             paintCursorAboveText: true,
                                             customShortcuts:
                                                 documentFindShortcuts,

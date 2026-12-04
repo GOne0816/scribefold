@@ -2,12 +2,14 @@ name: scribefold
 description: "Notes and a personal journal for Android."
 publish_to: 'none'
 
-version: 1.0.10+12
+version: 1.0.28+30
 
 environment:
   sdk: ^3.13.5
 
 dependencies:
+  html: ^0.15.7
+  markdown: ^7.3.1
   clock: ^1.1.2
   crypto: ^3.0.8
   intl: ^0.20.3

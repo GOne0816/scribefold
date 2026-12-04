@@ -76,6 +76,8 @@ class FormattingToolbar extends StatelessWidget {
       onPasteBlock,
       onMergePrevious,
       onMergeNext,
+      onMergeRange,
+      onPasteFormatted,
       onSplitBlock;
   const FormattingToolbar({
     super.key,
@@ -109,6 +111,8 @@ class FormattingToolbar extends StatelessWidget {
     this.onPasteBlock,
     this.onMergePrevious,
     this.onMergeNext,
+    this.onMergeRange,
+    this.onPasteFormatted,
     this.onSplitBlock,
   });
   Widget _group(
@@ -241,6 +245,12 @@ class FormattingToolbar extends StatelessWidget {
           Icons.vertical_align_bottom_rounded,
           onMergeNext,
         ),
+        action(
+          'Merge through block',
+          Icons.playlist_add_check_rounded,
+          onMergeRange,
+          caption: 'Range',
+        ),
       ],
       PillMenu.root => <Widget>[
         _group(
@@ -257,7 +267,7 @@ class FormattingToolbar extends StatelessWidget {
           caption: 'More',
           tooltip: 'Block actions',
           icon: Icons.more_horiz_rounded,
-          onPressed: enabled || onPasteBlock != null
+          onPressed: enabled || onPasteBlock != null || onPasteFormatted != null
               ? () => onMenu(PillMenu.block)
               : null,
         ),
@@ -298,13 +308,21 @@ class FormattingToolbar extends StatelessWidget {
         action(
           'Copy and paste',
           Icons.content_paste_rounded,
-          onCopyBlock != null || onPasteBlock != null
+          onCopyBlock != null ||
+                  onPasteBlock != null ||
+                  onPasteFormatted != null
               ? () => onMenu(PillMenu.clipboard)
               : null,
           caption: 'Clipboard',
         ),
       ],
       PillMenu.clipboard => <Widget>[
+        action(
+          'Paste formatted text',
+          Icons.paste_rounded,
+          onPasteFormatted,
+          caption: 'Import',
+        ),
         action('Copy block', Icons.copy_rounded, onCopyBlock),
         action('Paste block', Icons.content_paste_rounded, onPasteBlock),
         if (onSaveTemplate != null)

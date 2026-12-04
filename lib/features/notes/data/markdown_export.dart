@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../domain/note.dart';
 import '../domain/calculation.dart';
 import '../domain/note_table.dart';
+import '../domain/note_calendar.dart';
 import '../domain/note_link.dart';
 import '../domain/note_structure.dart';
 
@@ -57,10 +58,7 @@ String noteMarkdown(Note note) {
           BlockKind.divider => '---',
           BlockKind.callout => '> 💡 ${text.replaceAll('\n', '\n> ')}',
           BlockKind.table => tableMarkdown(b.table!),
-          BlockKind.calendar =>
-            '**${b.calendar!.title}**\n\n${b.calendar!.days.map((day) => '- $day').join('\n')}'
-                '${b.calendar!.cycleSize == null ? '' : '\n\nDays per cycle: ${b.calendar!.cycleSize}'}'
-                '${b.calendar!.completions.isEmpty ? '' : '\n\nCycles closed on: ${b.calendar!.completions.join(', ')}'}',
+          BlockKind.calendar => _calendarMarkdown(b.calendar!),
           BlockKind.details =>
             '${b.details!.name.trim().isEmpty ? '' : '<p><strong>${const HtmlEscape().convert(b.details!.name)}</strong></p>\n'}<dl>\n${b.details!.rows.where((r) => !r.isEmpty).map((r) => '  <dt>${const HtmlEscape().convert(r.label)}</dt><dd>${const HtmlEscape().convert(r.value).replaceAll('\n', '<br>')}</dd>').join('\n')}\n</dl>',
           BlockKind.image =>
@@ -78,6 +76,37 @@ String noteMarkdown(Note note) {
       })
       .join('\n\n');
   return '# ${note.displayTitle}\n\n${note.labels.isEmpty ? '' : '${note.labels.map((l) => '#$l').join(' ')}\n\n'}$body\n';
+}
+
+String _calendarMarkdown(NoteCalendar calendar) {
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return [
+    '**${calendar.title}**',
+    if (calendar.days.isNotEmpty)
+      calendar.days.map((date) => '- $date').join('\n'),
+    for (final cycle in calendar.repeats) _calendarMarkdown(cycle.tracker),
+    if (calendar.entries.isNotEmpty)
+      [
+        for (final item in calendar.entries) ...[
+          '- ${item.title}${item.date == null ? '' : ' · ${calendarDateKey(item.date!)}'}'
+              '${item.end == null ? '' : ' – ${calendarDateKey(item.end!)}'}'
+              '${item.goalDays == null ? '' : ' · ${item.studyDates.length}/${item.goalDays} planned days'}'
+              '${item.goalMinutes == null ? '' : ' · ${item.loggedMinutes}/${item.goalMinutes} previous minutes'}',
+          for (final date in item.studyDates.toList()..sort())
+            '  - ${calendarDateKey(date)} · Planned day',
+          for (final date in item.logged.keys.toList()..sort())
+            '  - ${calendarDateKey(date)} · ${item.logged[date]} minutes',
+        ],
+      ].join('\n'),
+    if (calendar.cycleSize != null) 'Days per cycle: ${calendar.cycleSize}',
+    if (calendar.start != null) 'Cycle start: ${calendar.start}',
+    if (calendar.weeklyOff.isNotEmpty)
+      'Weekly days off: ${calendar.weeklyOff.map((day) => weekdays[day - 1]).join(', ')}',
+    if (calendar.skipped.isNotEmpty)
+      'Skipped dates: ${calendar.skipped.join(', ')}',
+    if (calendar.history.isNotEmpty)
+      'Cycles closed on: ${calendar.history.map((cycle) => '${cycle.closedOn} (${cycle.received} received)').join(', ')}',
+  ].join('\n\n');
 }
 
 /// HTML tables preserve headerless layouts, multiline cells and alignment in a

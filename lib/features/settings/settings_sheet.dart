@@ -86,7 +86,7 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
         ),
       if (shows(
         SettingsSection.preferences,
-        'Appearance dark light system theme AMOLED black accent color colour',
+        'Appearance dark light system theme AMOLED black accent color colour calendar week Sunday Monday',
       ))
         group(
           'Appearance',
@@ -155,6 +155,24 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
                             ),
                           ),
                       ],
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, indent: 16, endIndent: 16),
+                ListTile(
+                  title: const Text('Calendar week starts on'),
+                  trailing: DropdownButtonHideUnderline(
+                    child: DropdownButton<int>(
+                      value: ref.watch(calendarWeekStartProvider),
+                      items: const [
+                        DropdownMenuItem(value: 0, child: Text('Sunday')),
+                        DropdownMenuItem(value: 1, child: Text('Monday')),
+                      ],
+                      onChanged: (day) {
+                        if (day != null) {
+                          ref.read(calendarWeekStartProvider.notifier).set(day);
+                        }
+                      },
                     ),
                   ),
                 ),

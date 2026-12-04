@@ -51,6 +51,7 @@ class _CellEditor {
     : id = cell.id,
       controller = BlockTextController(
         NoteBlock(delta: cell.delta),
+        prose: false,
         // Backspace at an empty cell boundary must never delete another cell.
         onBoundaryBackspace: () {},
       );

@@ -9,6 +9,15 @@ import 'block_list_layout.dart';
 /// Measures the same visible text as the card, so Auto responds to content,
 /// available width and accessibility text size instead of fixed row heights.
 class NoteTileLayout {
+  static const unlockIconExtent = 32.0;
+  static const unlockGap = 6.0;
+  static const unlockTextStyle = TextStyle(
+    fontFamily: 'SpaceGrotesk',
+    fontSize: 13,
+    height: 1.3,
+    fontWeight: FontWeight.w500,
+  );
+
   final int span;
   final double height;
   const NoteTileLayout(this.span, this.height);
@@ -55,9 +64,13 @@ class NoteTileLayout {
         fontWeight: FontWeight.w600,
       ),
       textWidth - 11 - (note.isPinned ? 20 : 0),
-      2,
+      4,
     );
-    double preview = note.isLocked ? math.max(18, scaler.scale(13) * 1.4) : 0;
+    double preview = note.isLocked
+        ? unlockIconExtent +
+              unlockGap +
+              textHeight('Tap to unlock', unlockTextStyle, textWidth, 2)
+        : 0;
     if (searchExcerpt != null && !note.isLocked) {
       preview =
           textHeight(
@@ -192,7 +205,7 @@ class NoteTileLayout {
         32 +
         title +
         10 +
-        scaler.scale(20) +
+        (note.isLocked ? preview + 12 : scaler.scale(20)) +
         math.max(28, scaler.scale(16)) +
         (hasTasks ? 22 : 0);
     final requested = switch (note.tileSize) {

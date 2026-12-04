@@ -13,14 +13,17 @@ class ShareInbox(private val preferences: SharedPreferences) {
     companion object {
         private const val KEY = "pending_text_shares"
 
+        private fun htmlFrom(intent: Intent): String? = intent.getStringExtra(Intent.EXTRA_HTML_TEXT)
+            ?: if (intent.type == "text/html") intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() else null
+
         fun textFrom(intent: Intent): String? {
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
             if (intent.action != Intent.ACTION_SEND ||
-                intent.type !in setOf("text/plain", "text/html")) return null
+                intent.type !in setOf("text/plain", "text/html", "text/markdown")) return null
             val plain = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-            val html = intent.getStringExtra(Intent.EXTRA_HTML_TEXT)
+            val html = htmlFrom(intent)
             require(html == null || html.length <= 240_000) { "Shared text is too large." }
-            val raw = plain?.takeIf { it.isNotBlank() }
+            val raw = plain?.takeIf { it.isNotBlank() && intent.type != "text/html" }
                 ?: html?.let { Html.fromHtml(it, Html.FROM_HTML_MODE_LEGACY).toString() }
                 ?: return null
             val text = raw.replace("\r\n", "\n").replace('\r', '\n')
@@ -53,6 +56,7 @@ class ShareInbox(private val preferences: SharedPreferences) {
             put("id", UUID.randomUUID().toString())
             put("text", text)
             put("subject", subject)
+            htmlFrom(intent)?.let { put("html", it) }
             put("receivedAt", System.currentTimeMillis())
         })
         write(items)
@@ -61,7 +65,8 @@ class ShareInbox(private val preferences: SharedPreferences) {
 
     private fun payload(item: JSONObject): Map<String, Any?> = mapOf(
         "id" to item.getString("id"), "text" to item.getString("text"),
-        "subject" to item.getString("subject"), "receivedAt" to item.getLong("receivedAt"),
+        "subject" to item.getString("subject"),
+        "html" to item.optString("html").takeIf { it.isNotEmpty() }, "receivedAt" to item.getLong("receivedAt"),
         "owner" to item.optString("owner").takeIf { it.isNotEmpty() },
     )
 

@@ -133,6 +133,10 @@ class QuillController extends ChangeNotifier {
   TextEditingValue get plainTextEditingValue =>
       TextEditingValue(text: document.toPlainText(), selection: selection);
 
+  /// Normalizes text exchanged with the platform keyboard while keeping
+  /// document selection offsets intact.
+  String normalizePlatformInput(String text) => text;
+
   /// Only attributes applied to all characters within this range are
   /// included in the result.
   Style getSelectionStyle() {

@@ -20,7 +20,10 @@ import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/data/local_store.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
 import 'package:scribefold/features/notes/presentation/note_card.dart';
+import 'package:scribefold/features/notes/presentation/note_editor.dart';
+import 'package:scribefold/features/notes/presentation/home_screen.dart';
 import 'package:scribefold/features/settings/preferences.dart';
+import 'package:scribefold/features/security/domain/sealed_note.dart';
 import 'package:scribefold/features/settings/account_controller.dart';
 
 const label = String.fromEnvironment(
@@ -65,6 +68,15 @@ Future<void> main() async {
           ),
       ],
     ),
+    Note(
+      id: 'perf-locked',
+      updatedAt: 900000,
+      sealed: const SealedNote(
+        salt: 'AAAAAAAAAAAAAAAAAAAAAA==',
+        payload: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
+        label: 'Synthetic locked note',
+      ),
+    ),
     for (var i = 0; i < 400; i++)
       Note(
         id: 'perf-$i',
@@ -104,6 +116,19 @@ Future<void> main() async {
         );
         await Future<void>.delayed(const Duration(milliseconds: 600));
       });
+      if (i == 3) {
+        final editorScroll = scrollPosition(
+          findElement((e) => e.widget is NoteEditor),
+        );
+        await measure(
+          'editor-scroll-down',
+          () => scrollTo(
+            editorScroll,
+            math.min(4000, editorScroll.maxScrollExtent),
+          ),
+        );
+        await measure('editor-scroll-up', () => scrollTo(editorScroll, 0));
+      }
       await measure('close-$i', () async {
         tap(
           findElement(
@@ -115,29 +140,14 @@ Future<void> main() async {
         await Future<void>.delayed(const Duration(milliseconds: 500));
       });
     }
-    final scroll = findElement(
-      (e) =>
-          e is StatefulElement &&
-          e.state is ScrollableState &&
-          (e.state as ScrollableState).position.axis == Axis.vertical,
-    ) as StatefulElement;
-    final position = (scroll.state as ScrollableState).position;
+    final homeScroll = scrollPosition(
+      findElement((e) => e.widget is HomeScreen),
+    );
     await measure(
       'scroll-down',
-      () => position.animateTo(
-        math.min(4000, position.maxScrollExtent),
-        duration: const Duration(seconds: 2),
-        curve: Curves.linear,
-      ),
+      () => scrollTo(homeScroll, math.min(4000, homeScroll.maxScrollExtent)),
     );
-    await measure(
-      'scroll-up',
-      () => position.animateTo(
-        0,
-        duration: const Duration(seconds: 2),
-        curve: Curves.linear,
-      ),
-    );
+    await measure('scroll-up', () => scrollTo(homeScroll, 0));
     await File('${root.path}/report.json').writeAsString(jsonEncode(reports));
     // Only synthetic frame statistics, never account/note values from the user.
     // ignore: avoid_print
@@ -151,7 +161,30 @@ Future<void> main() async {
   }
 }
 
-Element findElement(bool Function(Element) matches) {
+ScrollPosition scrollPosition(Element screen) {
+  final element = findElement(
+    (e) =>
+        e is StatefulElement &&
+        e.state is ScrollableState &&
+        (e.state as ScrollableState).position.axis == Axis.vertical,
+    within: screen,
+  ) as StatefulElement;
+  final position = (element.state as ScrollableState).position;
+  if (position.maxScrollExtent <= 0) {
+    throw StateError('Missing scrollable workload.');
+  }
+  return position;
+}
+
+Future<void> scrollTo(ScrollPosition position, double offset) => position
+    .animateTo(
+      offset,
+      duration: const Duration(seconds: 2),
+      curve: Curves.linear,
+    )
+    .timeout(const Duration(seconds: 6));
+
+Element findElement(bool Function(Element) matches, {Element? within}) {
   Element? found;
   void visit(Element element) {
     if (found != null) return;
@@ -165,7 +198,7 @@ Element findElement(bool Function(Element) matches) {
     element.visitChildren(visit);
   }
 
-  WidgetsBinding.instance.rootElement!.visitChildren(visit);
+  (within ?? WidgetsBinding.instance.rootElement!).visitChildren(visit);
   return found ?? (throw StateError('Benchmark control not found.'));
 }
 

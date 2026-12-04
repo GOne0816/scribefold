@@ -23,6 +23,23 @@ final accentColorProvider =
       (ref) => AccentColorController(ref.watch(preferencesProvider)),
     );
 
+final calendarWeekStartProvider =
+    StateNotifierProvider<CalendarWeekStartController, int>(
+      (ref) => CalendarWeekStartController(ref.watch(preferencesProvider)),
+    );
+
+class CalendarWeekStartController extends StateNotifier<int> {
+  CalendarWeekStartController(this.preferences)
+    : super(preferences.getInt('calendar_week_start') == 1 ? 1 : 0);
+
+  final SharedPreferences preferences;
+
+  Future<void> set(int day) async {
+    state = day == 1 ? 1 : 0;
+    await preferences.setInt('calendar_week_start', state);
+  }
+}
+
 class AccentColorController extends StateNotifier<String> {
   final SharedPreferences preferences;
   AccentColorController(this.preferences)

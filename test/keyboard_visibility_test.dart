@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scribefold/main.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
+import 'package:scribefold/features/notes/domain/calculation.dart';
 import 'package:scribefold/features/notes/presentation/formatting_toolbar.dart';
 import 'package:scribefold/features/settings/preferences.dart';
 
@@ -112,6 +113,196 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgetsAtFixedTime(
+    'Calendar fields keep Save usable above the Android keyboard',
+    (tester) async {
+      await open(
+        tester,
+        Note(
+          title: 'Calendar form',
+          blocks: [NoteBlock(kind: BlockKind.calendar)],
+        ),
+      );
+      await tester.tap(find.byTooltip('Add calendar item'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Repeating cycle'));
+      await tester.pumpAndSettle();
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.first, 'Workout');
+      await tester.enterText(fields.last, '4');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 390);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(FormattingToolbar), findsNothing);
+      final save = find.widgetWithText(FilledButton, 'Save');
+      await tester.ensureVisible(save);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(save).bottom, lessThanOrEqualTo(530));
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+      final cycle = container
+          .read(notesProvider)
+          .single
+          .blocks
+          .single
+          .calendar!
+          .repeats
+          .single;
+      expect(cycle.title, 'Workout');
+      expect(cycle.tracker.cycleSize, 4);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'a new text block tells the keyboard it is at the start of a line',
+    (tester) async {
+      await open(tester, Note(title: 'Capitalization example'));
+      final editor = tester.widget<q.QuillEditor>(find.byType(q.QuillEditor));
+      editor.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+
+      final config = tester.testTextInput.log.lastWhere(
+        (call) => call.method == 'TextInput.setClient',
+      );
+      expect(
+        (config.arguments as List).last['textCapitalization'],
+        'TextCapitalization.sentences',
+      );
+      expect(tester.testTextInput.editingState!['text'], '\n\n');
+      expect(tester.testTextInput.editingState!['selectionBase'], 1);
+      expect(editor.controller.document.toPlainText(), '\u200B\n');
+      tester.testTextInput.updateEditingValue(
+        const TextEditingValue(
+          text: '\nHello\n',
+          selection: TextSelection.collapsed(offset: 6),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(notesProvider).single.blocks.single.text, 'Hello');
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'inline arithmetic writes one result into the note and can be undone',
+    (tester) async {
+      await open(
+        tester,
+        Note(title: 'Inline example', blocks: [NoteBlock.text('12 * 4')]),
+      );
+      final editor = tester.widget<q.QuillEditor>(find.byType(q.QuillEditor));
+      editor.focusNode.requestFocus();
+      await tester.pumpAndSettle();
+
+      Future<void> type(String text) async {
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: '\n$text\n',
+            selection: TextSelection.collapsed(offset: text.length + 1),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await type('12 * 4=');
+      NoteBlock saved() => container.read(notesProvider).single.blocks.single;
+      expect(saved().text, '12 * 4 = 48');
+      expect(
+        focused(tester).controller.selection.extentOffset,
+        '12 * 4 = 48'.length + 1,
+      );
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(saved().text, '12 * 4');
+      tester
+          .widget<q.QuillEditor>(find.byType(q.QuillEditor))
+          .focusNode
+          .requestFocus();
+      await tester.pumpAndSettle();
+      await type('Total: {{10 / 4}');
+      await type('Total: {{10 / 4}}');
+      expect(saved().text, 'Total: 10 / 4 = 2.5');
+      await type('5 / 0');
+      await type('5 / 0=');
+      expect(saved().text, '5 / 0=');
+    },
+  );
+
+  test('labeled calculation accepts arithmetic at a boundary', () {
+    expect(
+      Calculation.inlineCompletion('Protein 3150+1699 ', '=')?.text,
+      '= 4849',
+    );
+    expect(
+      Calculation.inlineCompletion(
+        'Kashish takes/returns 500+1200-300',
+        '=',
+      )?.text,
+      ' = 1400',
+    );
+    expect(
+      Calculation.inlineCompletion('Price: ₹(3150+1699) / 2', '=')?.text,
+      ' = 2424.5',
+    );
+    for (final line in [
+      'SKU3150+1699',
+      'Protein 3150',
+      'Protein 3150+',
+      'Amount 1,200+300',
+      'Check 15 / 0',
+      'URL https://example.test/2+3',
+    ]) {
+      expect(Calculation.inlineCompletion(line, '='), isNull, reason: line);
+    }
+  });
+
+  testWidgetsAtFixedTime(
+    'equals finds arithmetic after text in prose and checklists',
+    (tester) async {
+      const protein = 'Protein 3150+1699';
+      const debt = '(Kashish takes/returns 500+1200-300';
+      final paragraph = NoteBlock.text(protein);
+      final checklist = NoteBlock.text(
+        '$debt ?)',
+        kind: BlockKind.checklist,
+        checked: true,
+      );
+      await open(
+        tester,
+        Note(title: 'Labeled arithmetic', blocks: [paragraph, checklist]),
+      );
+
+      final editors = tester
+          .widgetList<q.QuillEditor>(find.byType(q.QuillEditor))
+          .toList();
+      Future<void> typeEquals(int block, String content) async {
+        editors[block].focusNode.requestFocus();
+        await tester.pumpAndSettle();
+        tester.testTextInput.updateEditingValue(
+          TextEditingValue(
+            text: '\n$content\n',
+            selection: TextSelection.collapsed(
+              offset: content.indexOf('=') + 2,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await typeEquals(0, '$protein=');
+      await typeEquals(1, '$debt= ?)');
+      Note saved() => container.read(notesProvider).single;
+      expect(saved().blocks.map((block) => block.text), [
+        '$protein = 4849',
+        '$debt = 1400)',
+      ]);
+      expect(saved().blocks.last.kind, BlockKind.checklist);
+      expect(saved().blocks.last.checked, isTrue);
+      await tester.tap(find.byTooltip('Undo'));
+      await tester.pumpAndSettle();
+      expect(saved().blocks.last.text, '$debt ?)');
+    },
+  );
 
   testWidgetsAtFixedTime(
     'tapping the next text block transfers input without a keyboard hide',

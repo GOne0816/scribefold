@@ -10,6 +10,7 @@ import 'block_list_layout.dart';
 import '../domain/note_structure.dart';
 import 'search_highlight.dart';
 import 'note_checkbox.dart';
+import 'note_tile_layout.dart';
 import 'inline_presentation.dart';
 import 'nexa_rich_text.dart';
 import 'table_block.dart';
@@ -68,43 +69,53 @@ class NoteCard extends StatelessWidget {
                 Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      width: 3,
-                      height: 16,
-                      margin: const EdgeInsets.only(top: 3, right: 8),
-                      decoration: BoxDecoration(
-                        color: marker,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
                     Expanded(
-                      child: searchQuery == null
-                          ? Text(
-                              note.displayTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 17,
-                                height: 1.25,
-                                letterSpacing: -.3,
-                                color: ink,
-                              ),
-                            )
-                          : SearchHighlight(
-                              key: ValueKey('search-title-${note.id}'),
-                              text: note.displayTitle,
-                              query: searchQuery!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontWeight: FontWeight.w600,
-                                fontSize: 17,
-                                height: 1.25,
-                                letterSpacing: -.3,
-                                color: ink,
+                      child: Stack(
+                        children: [
+                          Positioned(
+                            left: 0,
+                            top: 3,
+                            bottom: 3,
+                            width: 3,
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: marker,
+                                borderRadius: BorderRadius.circular(2),
                               ),
                             ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.only(left: 11),
+                            child: searchQuery == null
+                                ? Text(
+                                    note.displayTitle,
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 17,
+                                      height: 1.25,
+                                      letterSpacing: -.3,
+                                      color: ink,
+                                    ),
+                                  )
+                                : SearchHighlight(
+                                    key: ValueKey('search-title-${note.id}'),
+                                    text: note.displayTitle,
+                                    query: searchQuery!,
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w600,
+                                      fontSize: 17,
+                                      height: 1.25,
+                                      letterSpacing: -.3,
+                                      color: ink,
+                                    ),
+                                  ),
+                          ),
+                        ],
+                      ),
                     ),
                     if (selectionMode)
                       Padding(
@@ -130,83 +141,95 @@ class NoteCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 10),
                 Expanded(
-                  child: ClipRect(
-                    child: LayoutBuilder(
-                      builder: (context, viewport) => OverflowBox(
-                        alignment: Alignment.topLeft,
-                        minHeight: 0,
-                        maxHeight: double.infinity,
-                        child: note.isLocked
-                            ? Row(
-                                children: [
-                                  Icon(
-                                    Icons.lock_outline_rounded,
-                                    size: 18,
-                                    color: ink.withValues(alpha: .6),
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Tap to unlock',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: ink.withValues(alpha: .7),
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : searchHit != null
-                            ? SearchHighlight(
-                                key: ValueKey('search-excerpt-${note.id}'),
-                                text: searchHit!.excerpt,
-                                query: searchQuery!,
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  height: 1.4,
-                                  color: ink.withValues(alpha: .85),
-                                  fontFamily: 'Roboto',
+                  child: note.isLocked
+                      ? Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: NoteTileLayout.unlockIconExtent,
+                                height: NoteTileLayout.unlockIconExtent,
+                                decoration: BoxDecoration(
+                                  color: marker.withValues(alpha: .12),
+                                  shape: BoxShape.circle,
                                 ),
-                              )
-                            : Builder(
-                                builder: (context) {
-                                  final layout = BlockListLayout.measure(
-                                    context,
-                                    note.blocks.take(5).toList(),
-                                    viewport.maxWidth,
-                                    fontSize: 13,
-                                  );
-                                  return Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      for (
-                                        var index = 0;
-                                        index < note.blocks.length && index < 5;
-                                        index++
-                                      )
-                                        _preview(
-                                          context,
-                                          index,
-                                          layout,
-                                          (viewport.maxHeight /
-                                                      MediaQuery.textScalerOf(
-                                                        context,
-                                                      ).scale(13) /
-                                                      1.4)
-                                                  .ceil() +
-                                              1,
-                                        ),
-                                    ],
-                                  );
-                                },
+                                child: Icon(
+                                  Icons.lock_outline_rounded,
+                                  size: 17,
+                                  color: marker,
+                                ),
                               ),
-                      ),
-                    ),
-                  ),
+                              const SizedBox(height: NoteTileLayout.unlockGap),
+                              Text(
+                                'Tap to unlock',
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: NoteTileLayout.unlockTextStyle.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        )
+                      : ClipRect(
+                          child: LayoutBuilder(
+                            builder: (context, viewport) => OverflowBox(
+                              alignment: Alignment.topLeft,
+                              minHeight: 0,
+                              maxHeight: double.infinity,
+                              child: searchHit != null
+                                  ? SearchHighlight(
+                                      key: ValueKey(
+                                        'search-excerpt-${note.id}',
+                                      ),
+                                      text: searchHit!.excerpt,
+                                      query: searchQuery!,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        height: 1.4,
+                                        color: ink.withValues(alpha: .85),
+                                        fontFamily: 'Roboto',
+                                      ),
+                                    )
+                                  : Builder(
+                                      builder: (context) {
+                                        final layout = BlockListLayout.measure(
+                                          context,
+                                          note.blocks.take(5).toList(),
+                                          viewport.maxWidth,
+                                          fontSize: 13,
+                                        );
+                                        return Column(
+                                          mainAxisSize: MainAxisSize.min,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            for (
+                                              var index = 0;
+                                              index < note.blocks.length &&
+                                                  index < 5;
+                                              index++
+                                            )
+                                              _preview(
+                                                context,
+                                                index,
+                                                layout,
+                                                (viewport.maxHeight /
+                                                            MediaQuery.textScalerOf(
+                                                              context,
+                                                            ).scale(13) /
+                                                            1.4)
+                                                        .ceil() +
+                                                    1,
+                                              ),
+                                          ],
+                                        );
+                                      },
+                                    ),
+                            ),
+                          ),
+                        ),
                 ),
                 if (taskCount > 0) ...[
                   const SizedBox(height: 8),

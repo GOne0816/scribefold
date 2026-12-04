@@ -89,7 +89,12 @@ class NoteBlock {
     ],
   );
   String get text => kind == BlockKind.calendar
-      ? '${calendar!.title} · ${calendar!.summary}'
+      ? [
+          calendar!.title,
+          calendar!.summary,
+          ...calendar!.entries.map((item) => item.title),
+          ...calendar!.repeatItems.map((item) => item.title),
+        ].join(' · ')
       : kind == BlockKind.details
       ? details!.text
       : kind == BlockKind.table
@@ -107,7 +112,21 @@ class NoteBlock {
   /// Code indentation, intentional blank lines and trailing spaces stay intact.
   String get copyText {
     if (kind == BlockKind.calendar) {
-      return [calendar!.title, ...calendar!.days].join(', ');
+      return [
+        calendar!.title,
+        ...calendar!.days,
+        for (final item in calendar!.entries)
+          [
+            item.title,
+            if (item.date != null) calendarDateKey(item.date!),
+            if (item.end != null) calendarDateKey(item.end!),
+            if (item.goalDays != null)
+              '${item.studyDates.length}/${item.goalDays} planned days',
+            if (item.goalMinutes != null)
+              '${item.loggedMinutes}/${item.goalMinutes} minutes',
+          ].join(' · '),
+        for (final repeat in calendar!.repeats) repeat.title,
+      ].join(', ');
     }
     if (kind == BlockKind.details) return details!.text;
     if (kind == BlockKind.login) return login!.preview;
