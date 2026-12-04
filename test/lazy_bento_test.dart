@@ -74,18 +74,25 @@ void main() {
       for (var i = 0; i < 150; i++)
         NoteTileLayout(i % 7 == 0 ? 2 : 1, 158 + (i % 6) * 35.0),
     ];
-    for (final columns in [1, 2, 4, 6]) {
+    for (final (columns, packGaps) in [
+      (1, false),
+      for (final columns in [2, 4, 6]) ...[(columns, false), (columns, true)],
+    ]) {
       final layout = BentoGridLayout(
         width: columns * 180,
         columns: columns,
         tiles: tiles,
+        packGaps: packGaps,
       );
       final rtl = BentoGridLayout(
         width: columns * 180,
         columns: columns,
         tiles: tiles,
         reverse: true,
+        packGaps: packGaps,
       );
+      expect(layout.sourceIndices.toSet().length, tiles.length);
+      expect(rtl.sourceIndices, layout.sourceIndices);
       final rects = [
         for (final g in layout.geometries)
           Rect.fromLTWH(
@@ -116,6 +123,68 @@ void main() {
           }
         }
       }
+    }
+  });
+
+  test(
+    'pinned packing backfills room beside a taller card before a wide card',
+    () {
+      const tiles = [
+        NoteTileLayout(1, 340),
+        NoteTileLayout(1, 158),
+        NoteTileLayout(2, 220),
+        NoteTileLayout(1, 158),
+      ];
+      final packed = BentoGridLayout(
+        width: 360,
+        columns: 2,
+        tiles: tiles,
+        packGaps: true,
+      );
+      final ungrouped = BentoGridLayout(width: 360, columns: 2, tiles: tiles);
+      expect(packed.sourceIndices, [0, 1, 3, 2]);
+      final narrow = packed.geometries[2];
+      expect(narrow.crossAxisOffset, packed.geometries[1].crossAxisOffset);
+      expect(
+        narrow.scrollOffset,
+        packed.geometries[1].trailingScrollOffset + 12,
+      );
+      expect(
+        narrow.trailingScrollOffset,
+        lessThan(packed.geometries[3].scrollOffset),
+      );
+      expect(
+        packed.computeMaxScrollOffset(tiles.length),
+        lessThan(ungrouped.computeMaxScrollOffset(tiles.length)),
+      );
+    },
+  );
+
+  test('pinned packing can move a wide card above a group of uneven cards', () {
+    const tiles = [
+      NoteTileLayout(1, 310),
+      NoteTileLayout(1, 158),
+      NoteTileLayout(2, 220),
+      NoteTileLayout(1, 310),
+    ];
+    final packed = BentoGridLayout(
+      width: 360,
+      columns: 2,
+      tiles: tiles,
+      packGaps: true,
+    );
+    final ungrouped = BentoGridLayout(width: 360, columns: 2, tiles: tiles);
+    expect(packed.sourceIndices.first, 2);
+    expect(packed.geometries.first.crossAxisExtent, 360);
+    expect(
+      packed.computeMaxScrollOffset(tiles.length),
+      lessThan(ungrouped.computeMaxScrollOffset(tiles.length)),
+    );
+    for (var i = 0; i < tiles.length; i++) {
+      expect(
+        packed.geometries[i].mainAxisExtent,
+        tiles[packed.sourceIndices[i]].height,
+      );
     }
   });
 
@@ -168,6 +237,51 @@ void main() {
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets(
+    'the Pinned section packs cards and keeps their selection keyed to the note',
+    (tester) async {
+      final notes = [
+        Note(
+          id: 'pinned-tall',
+          title: 'First tall pin',
+          isPinned: true,
+          updatedAt: 400,
+          tileSize: TileSize.tall,
+        ),
+        Note(
+          id: 'pinned-small',
+          title: 'Short pin',
+          isPinned: true,
+          updatedAt: 300,
+          tileSize: TileSize.small,
+        ),
+        Note(
+          id: 'pinned-wide',
+          title: 'Wide pin',
+          isPinned: true,
+          updatedAt: 200,
+          tileSize: TileSize.large,
+        ),
+        Note(
+          id: 'pinned-last',
+          title: 'Last tall pin',
+          isPinned: true,
+          updatedAt: 100,
+          tileSize: TileSize.tall,
+        ),
+      ];
+      await launch(tester, notes);
+      final wide = find.byKey(const ValueKey('note-tile-pinned-wide'));
+      final first = find.byKey(const ValueKey('note-tile-pinned-tall'));
+      expect(tester.getRect(wide).bottom, lessThan(tester.getRect(first).top));
+      await tester.longPress(find.text('Short pin'));
+      await tester.pumpAndSettle();
+      final dynamic state = tester.state(find.byType(HomeScreen));
+      expect(state.selected, {'pinned-small'});
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('long card text lays out only the visible preview window', (
     tester,

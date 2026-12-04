@@ -1019,7 +1019,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         else ...[
                           if (pinned.isNotEmpty) ...[
                             SliverToBoxAdapter(child: _heading('Pinned')),
-                            _grid(pinned),
+                            _grid(pinned, packGaps: true),
                           ],
                           if (rest.isNotEmpty) ...[
                             if (pinned.isNotEmpty)
@@ -1104,8 +1104,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     padding: const EdgeInsets.only(top: 12, bottom: 10),
     child: Text(title, style: Theme.of(context).textTheme.titleSmall),
   );
-  Widget _grid(List<Note> notes) => LazyBentoGrid(
+  Widget _grid(List<Note> notes, {bool packGaps = false}) => LazyBentoGrid(
     notes: notes,
+    packGaps: packGaps,
     cache: tileLayouts,
     layoutToken: parsedQuery,
     excerpt: (id) => searchHits[id]?.excerpt,

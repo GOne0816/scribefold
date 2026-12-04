@@ -44,6 +44,7 @@ class LazyBentoGrid extends StatelessWidget {
   final List<Note> notes;
   final NoteLayoutCache cache;
   final Object? layoutToken;
+  final bool packGaps;
   final String? Function(String) excerpt;
   final Widget Function(BuildContext, Note, int) cardBuilder;
   const LazyBentoGrid({
@@ -51,30 +52,56 @@ class LazyBentoGrid extends StatelessWidget {
     required this.notes,
     required this.cache,
     this.layoutToken,
+    this.packGaps = false,
     required this.excerpt,
     required this.cardBuilder,
   });
 
   @override
   Widget build(BuildContext context) {
+    final delegate = BentoGridDelegate(
+      notes: notes,
+      layoutToken: layoutToken,
+      packGaps: packGaps,
+      cache: cache,
+      scaler: MediaQuery.textScalerOf(context),
+      direction: Directionality.of(context),
+      excerpt: excerpt,
+    );
+    if (!packGaps) return _grid(delegate, notes);
+
+    BentoGridLayout? currentLayout;
+    Widget? grid;
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final layout = delegate.getLayout(constraints);
+        if (!identical(currentLayout, layout)) {
+          currentLayout = layout;
+          grid = _grid(delegate, [
+            for (final index in layout.sourceIndices) notes[index],
+          ]);
+        }
+        return grid!;
+      },
+    );
+  }
+
+  Widget _grid(BentoGridDelegate delegate, List<Note> orderedNotes) {
     final indices = {
-      for (var i = 0; i < notes.length; i++) 'note-tile-${notes[i].id}': i,
+      for (var i = 0; i < orderedNotes.length; i++)
+        'note-tile-${orderedNotes[i].id}': i,
     };
     return SliverGrid(
-      gridDelegate: BentoGridDelegate(
-        notes: notes,
-        layoutToken: layoutToken,
-        cache: cache,
-        scaler: MediaQuery.textScalerOf(context),
-        direction: Directionality.of(context),
-        excerpt: excerpt,
-      ),
+      gridDelegate: delegate,
       delegate: SliverChildBuilderDelegate(
-        (context, index) => SizedBox(
-          key: ValueKey('note-tile-${notes[index].id}'),
-          child: cardBuilder(context, notes[index], index),
-        ),
-        childCount: notes.length,
+        (context, index) {
+          final note = orderedNotes[index];
+          return SizedBox(
+            key: ValueKey('note-tile-${note.id}'),
+            child: cardBuilder(context, note, index),
+          );
+        },
+        childCount: orderedNotes.length,
         addAutomaticKeepAlives: false,
         findChildIndexCallback: (key) =>
             key is ValueKey<String> ? indices[key.value] : null,
@@ -86,6 +113,7 @@ class LazyBentoGrid extends StatelessWidget {
 class BentoGridDelegate extends SliverGridDelegate {
   final List<Note> notes;
   final Object? layoutToken;
+  final bool packGaps;
   final NoteLayoutCache cache;
   final TextScaler scaler;
   final TextDirection direction;
@@ -95,6 +123,7 @@ class BentoGridDelegate extends SliverGridDelegate {
   BentoGridDelegate({
     required this.notes,
     this.layoutToken,
+    this.packGaps = false,
     required this.cache,
     required this.scaler,
     required this.direction,
@@ -102,7 +131,7 @@ class BentoGridDelegate extends SliverGridDelegate {
   });
 
   @override
-  SliverGridLayout getLayout(SliverConstraints constraints) {
+  BentoGridLayout getLayout(SliverConstraints constraints) {
     final width = constraints.crossAxisExtent;
     if (_layout != null && width == _width) return _layout!;
     final columns = width < 300 || (width < 600 && scaler.scale(16) > 21)
@@ -118,6 +147,7 @@ class BentoGridDelegate extends SliverGridDelegate {
       width: width,
       columns: columns,
       reverse: axisDirectionIsReversed(constraints.crossAxisDirection),
+      packGaps: packGaps,
       tiles: [
         for (final note in notes)
           cache.measure(
@@ -138,7 +168,8 @@ class BentoGridDelegate extends SliverGridDelegate {
         !listEquals(notes, oldDelegate.notes) ||
         scaler != oldDelegate.scaler ||
         direction != oldDelegate.direction ||
-        layoutToken != oldDelegate.layoutToken;
+        layoutToken != oldDelegate.layoutToken ||
+        packGaps != oldDelegate.packGaps;
     if (!changed) {
       _layout = oldDelegate._layout;
       _width = oldDelegate._width;
@@ -150,18 +181,83 @@ class BentoGridDelegate extends SliverGridDelegate {
 /// Compact geometry, not widgets. Prefix/suffix bounds handle tall/wide tiles
 /// whose visual order can differ from their source index, without missing cards.
 class BentoGridLayout extends SliverGridLayout {
+  static const _gap = 12.0;
   final List<SliverGridGeometry> geometries = [];
+  final List<int> sourceIndices;
   final List<double> _bottoms = [], _tops = [];
   BentoGridLayout({
     required double width,
     required int columns,
     required List<NoteTileLayout> tiles,
     bool reverse = false,
-  }) {
-    final tracks = List.filled(columns, 0.0);
-    final cell = (width - (columns - 1) * 12) / columns;
+    bool packGaps = false,
+  }) : sourceIndices = List.generate(tiles.length, (index) => index) {
+    final fillGaps = packGaps && columns > 1;
+    var placement = _place(width, columns, tiles, sourceIndices, fillGaps);
+    if (fillGaps &&
+        tiles.any((tile) => tile.span > 1) &&
+        tiles.any((tile) => tile.span == 1)) {
+      // A spanning card can separate short and tall cards that would fit
+      // together. Try spanning cards first and use it only if it saves space.
+      final byWidth = [...sourceIndices]
+        ..sort((a, b) {
+          final bySpan = tiles[b].span.compareTo(tiles[a].span);
+          return bySpan != 0 ? bySpan : a.compareTo(b);
+        });
+      final grouped = _place(width, columns, tiles, byWidth, true);
+      if (grouped.$2 < placement.$2 - .001) placement = grouped;
+    }
+    final positions = placement.$1;
+    if (fillGaps) {
+      // Give the sliver a visual index order so a backfilled card doesn't
+      // keep every intervening source index mounted while scrolling.
+      sourceIndices.sort((a, b) {
+        final first = positions[a]!, second = positions[b]!;
+        final byTop = first.scrollOffset.compareTo(second.scrollOffset);
+        return byTop != 0
+            ? byTop
+            : first.crossAxisOffset.compareTo(second.crossAxisOffset);
+      });
+    }
     var bottom = 0.0;
-    for (final tile in tiles) {
+    for (final index in sourceIndices) {
+      final position = positions[index]!;
+      geometries.add(
+        reverse
+            ? SliverGridGeometry(
+                scrollOffset: position.scrollOffset,
+                crossAxisOffset:
+                    width - position.crossAxisOffset - position.crossAxisExtent,
+                mainAxisExtent: position.mainAxisExtent,
+                crossAxisExtent: position.crossAxisExtent,
+              )
+            : position,
+      );
+      bottom = math.max(bottom, position.trailingScrollOffset);
+      _bottoms.add(bottom);
+    }
+    _tops.addAll(List.filled(tiles.length, 0));
+    var top = double.infinity;
+    for (var i = tiles.length - 1; i >= 0; i--) {
+      top = math.min(top, geometries[i].scrollOffset);
+      _tops[i] = top;
+    }
+  }
+
+  static (List<SliverGridGeometry?>, double) _place(
+    double width,
+    int columns,
+    List<NoteTileLayout> tiles,
+    List<int> order,
+    bool fillGaps,
+  ) {
+    final tracks = List.filled(columns, 0.0);
+    final gaps = <({int column, double start, double end})>[];
+    final positions = List<SliverGridGeometry?>.filled(tiles.length, null);
+    final cell = (width - (columns - 1) * _gap) / columns;
+    var bottom = 0.0;
+    for (final index in order) {
+      final tile = tiles[index];
       var x = 0, y = double.infinity;
       final span = tile.span.clamp(1, columns);
       for (var start = 0; start <= columns - span; start++) {
@@ -174,28 +270,43 @@ class BentoGridLayout extends SliverGridLayout {
           y = top;
         }
       }
-      final extent = cell * span + 12 * (span - 1);
-      final left = x * (cell + 12);
-      geometries.add(
-        SliverGridGeometry(
-          scrollOffset: y,
-          crossAxisOffset: reverse ? width - left - extent : left,
-          mainAxisExtent: tile.height,
-          crossAxisExtent: extent,
-        ),
-      );
-      for (var c = x; c < x + span; c++) {
-        tracks[c] = y + tile.height + 12;
+      final heightWithGap = tile.height + _gap;
+      var pocket = -1;
+      if (fillGaps && span == 1) {
+        for (var i = 0; i < gaps.length; i++) {
+          final gap = gaps[i];
+          if (gap.start < y && gap.start + heightWithGap <= gap.end) {
+            pocket = i;
+            x = gap.column;
+            y = gap.start;
+          }
+        }
       }
+      final nextTop = y + heightWithGap;
+      if (pocket >= 0) {
+        final gap = gaps[pocket];
+        if (nextTop < gap.end) {
+          gaps[pocket] = (column: x, start: nextTop, end: gap.end);
+        } else {
+          gaps.removeAt(pocket);
+        }
+      } else {
+        for (var c = x; c < x + span; c++) {
+          if (fillGaps && tracks[c] < y) {
+            gaps.add((column: c, start: tracks[c], end: y));
+          }
+          tracks[c] = nextTop;
+        }
+      }
+      positions[index] = SliverGridGeometry(
+        scrollOffset: y,
+        crossAxisOffset: x * (cell + _gap),
+        mainAxisExtent: tile.height,
+        crossAxisExtent: cell * span + _gap * (span - 1),
+      );
       bottom = math.max(bottom, y + tile.height);
-      _bottoms.add(bottom);
     }
-    _tops.addAll(List.filled(tiles.length, 0));
-    var top = double.infinity;
-    for (var i = tiles.length - 1; i >= 0; i--) {
-      top = math.min(top, geometries[i].scrollOffset);
-      _tops[i] = top;
-    }
+    return (positions, bottom);
   }
 
   int _firstAfter(List<double> values, double offset) {

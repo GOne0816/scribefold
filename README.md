@@ -2,7 +2,7 @@
 
 Scribefold is an Android app for notes and journals. Write offline, organize notes with labels, and connect Google when you want sync across devices.
 
-[Download Scribefold 1.0.28 for Android](https://github.com/GOne0816/scribefold/releases/download/v1.0.28/scribefold-1.0.28-android.apk) · [Release notes and SHA-256](https://github.com/GOne0816/scribefold/releases/tag/v1.0.28)
+[Download Scribefold 1.0.29 for Android](https://github.com/GOne0816/scribefold/releases/download/v1.0.29/scribefold-1.0.29-android.apk) · [Release notes and SHA-256](https://github.com/GOne0816/scribefold/releases/tag/v1.0.29)
 
 ![Scribefold on three phone mockups showing the notes library, editor and settings](docs/media/scribefold-overview.png)
 
