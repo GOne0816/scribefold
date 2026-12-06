@@ -120,7 +120,11 @@ class _MasterNoteDialogState extends State<_MasterNoteDialog> {
     } catch (e) {
       if (mounted) {
         setState(
-          () => error = e is VaultUnlockInterrupted ? e.message : 'Could not connect this note to master lock. Retry Google verification online, or use its previous access on this phone. The encrypted note is unchanged.',
+          () => error = switch (e) {
+            VaultUnlockInterrupted() => e.message,
+            PlatformException(code: 'recovery_http_404') => 'A Google backup could not be found. Try this note’s previous PIN or password on this phone.',
+            _ => 'Could not unlock this note with the master lock. Retry online with the linked Google account or use the note’s previous access.',
+          },
         );
       }
     } finally {
@@ -143,7 +147,7 @@ class _MasterNoteDialogState extends State<_MasterNoteDialog> {
       );
       if (session == null) return;
       if (mounted) setState(() => busy = true);
-      await widget.manager.adoptMaster(session, widget.grant);
+      await widget.manager.connectAfterUnlock(session, widget.grant);
       if (mounted) {
         _returningSession = true;
         Navigator.pop(context, session);
@@ -152,7 +156,7 @@ class _MasterNoteDialogState extends State<_MasterNoteDialog> {
     } catch (_) {
       if (mounted) {
         setState(
-          () => error = 'Could not connect this note. Its previous access is preserved. Retry online.',
+          () => error = 'Could not open this note. Try its previous PIN or password again.',
         );
       }
     } finally {
@@ -182,7 +186,7 @@ class _MasterNoteDialogState extends State<_MasterNoteDialog> {
               child: Center(child: CircularProgressIndicator()),
             )
           : Text(
-              error ?? 'Unlock with this note’s original password or PIN once to connect it to your master lock. The encrypted content is preserved.',
+              error ?? 'Use this note’s original password or PIN to open it on this phone.',
             ),
       actions: busy
           ? []
@@ -397,8 +401,10 @@ class _UnlockDialogState extends State<_UnlockDialog> {
                         ),
                       )
                     else
-                      const Text(
-                        'Use Google recovery to set up a new PIN on this phone.',
+                      Text(
+                        widget.migrating
+                            ? 'There is no previous note PIN on this phone. Go back and retry Google recovery.'
+                            : 'Use Google recovery to set up a new PIN on this phone.',
                       ),
                     if (error != null)
                       Padding(

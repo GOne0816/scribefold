@@ -18,7 +18,35 @@ class FixtureVaultCrypto extends VaultCrypto {
   Completer<void>? nextBody, nextImageDecrypt;
   final accesses = <String, ({String pin, String key, bool biometric})>{};
   final backups = <String, String>{};
-  bool failBackup = false, biometricsAvailable = false;
+  final cardTags = <String, Map<String, List<String>>>{};
+
+  @override
+  Future<Map<String, List<String>>> readCardTags(String owner) async => {
+    ...?cardTags[owner],
+  };
+
+  @override
+  Future<void> saveCardTags(
+    String owner,
+    String noteId,
+    String body,
+    List<String> labels,
+  ) async {
+    final records = cardTags.putIfAbsent(owner, () => {});
+    if (labels.isEmpty) {
+      records.remove(noteId);
+    } else {
+      records[noteId] = [body, ...labels];
+    }
+  }
+
+  @override
+  Future<void> forgetCardTags(String owner, String noteId) async {
+    cardTags[owner]?.remove(noteId);
+  }
+
+  bool failBackup = false, failMasterWrap = false, biometricsAvailable = false;
+  bool failMasterVerificationMarker = false;
   void Function()? biometricAuthorized;
   String scope(String owner, String noteId, Uint8List salt) =>
       '$owner/$noteId/${base64Encode(salt)}';
@@ -30,6 +58,7 @@ class FixtureVaultCrypto extends VaultCrypto {
       verifiedMasters[owner] == keys[handle];
   @override
   Future<void> verifyMasterRecovery(String handle, String owner) async {
+    if (failMasterVerificationMarker) throw StateError('Could not save marker');
     verifiedMasters[owner] = keys[handle]!;
   }
 
@@ -83,6 +112,7 @@ class FixtureVaultCrypto extends VaultCrypto {
     String noteId,
     Uint8List salt,
   ) async {
+    if (failMasterWrap) throw StateError('Could not save the master wrapper');
     masterNotes[scope(owner, noteId, salt)] = (
       master: keys[masterHandle]!,
       key: keys[handle]!,
@@ -250,7 +280,7 @@ class FixtureVaultCrypto extends VaultCrypto {
       if (data == null || data.key != key || data.aad != aad) {
         throw const FormatException('Authentication failed');
       }
-      return Uint8List.fromList(data.bytes);
+      return Uint8List.fromList(data.bytes).asUnmodifiableView();
     }
     final packet = Uint8List.fromList([
       ...sha256.convert(utf8.encode('opaque-${sequence++}')).bytes,

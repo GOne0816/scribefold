@@ -213,6 +213,194 @@ void main() {
   );
 
   testWidgetsAtFixedTime(
+    'Folder tags follow all archived notes and untitled Archive cards stay compact',
+    (t) async {
+      final controller = container.read(notesProvider.notifier);
+      final notes = List.generate(
+        4,
+        (index) => Note(
+          labels: ['password'],
+          blocks: [NoteBlock.text('Example reference ${index + 1}')],
+        ),
+      );
+      await controller.put(Note(title: 'Active note', labels: ['current']));
+      for (final note in notes) {
+        await controller.put(note);
+      }
+      await launch(t);
+      Finder chip(String name) => find.widgetWithText(ChoiceChip, name);
+      expect(chip('password'), findsOneWidget);
+      await t.tap(chip('password'));
+      await t.pumpAndSettle();
+      expect(find.text('Active note'), findsNothing);
+      for (final note in notes) {
+        await controller.put(note.copyWith(isArchived: true));
+      }
+      await t.pumpAndSettle();
+      expect(chip('password'), findsNothing);
+      expect(find.text('Active note'), findsOneWidget);
+      await openLibraryFolder(t, 'Archive');
+      expect(chip('password'), findsOneWidget);
+      expect(chip('current'), findsNothing);
+      expect(find.text('Untitled note'), findsNothing);
+      expect(
+        find.textContaining('Example reference', findRichText: true),
+        findsWidgets,
+      );
+      for (final note in notes) {
+        await controller.put(note.copyWith(isArchived: false));
+      }
+      await t.pumpAndSettle();
+      expect(chip('password'), findsNothing);
+      expect(chip('current'), findsNothing);
+      expect(find.text('No archived notes'), findsOneWidget);
+      await controller.put(Note(title: 'Unlabelled archive', isArchived: true));
+      await t.pumpAndSettle();
+      expect(find.text('Unlabelled archive'), findsOneWidget);
+      expect(chip('current'), findsNothing);
+      expect(chip('password'), findsNothing);
+      await t.tap(find.byTooltip('Back to notes'));
+      await t.pumpAndSettle();
+      expect(chip('password'), findsOneWidget);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Saved view reopens combined pinned, tasks, labels and search filters',
+    (t) async {
+      final controller = container.read(notesProvider.notifier);
+      for (final note in [
+        Note(
+          title: 'Exam Python',
+          labels: ['Exam', 'Python'],
+          isPinned: true,
+          blocks: [NoteBlock.text('Solve example', kind: BlockKind.checklist)],
+        ),
+        Note(
+          title: 'Exam unpinned',
+          labels: ['Exam', 'Python'],
+          blocks: [
+            NoteBlock.text('Solve another example', kind: BlockKind.checklist),
+          ],
+        ),
+        Note(
+          title: 'Exam missing tag',
+          labels: ['Exam'],
+          isPinned: true,
+          blocks: [
+            NoteBlock.text('Solve this task', kind: BlockKind.checklist),
+          ],
+        ),
+        Note(
+          title: 'Exam missing task',
+          labels: ['Exam', 'Python'],
+          isPinned: true,
+          blocks: [NoteBlock.text('Solve later')],
+        ),
+        Note(
+          title: 'Unrelated schedule',
+          labels: ['Exam', 'Python'],
+          isPinned: true,
+          blocks: [NoteBlock.text('Other work', kind: BlockKind.checklist)],
+        ),
+      ]) {
+        await controller.put(note);
+      }
+      await launch(t);
+      Future<void> chip(String name) async {
+        final item = find.widgetWithText(ChoiceChip, name);
+        await t.ensureVisible(item);
+        await t.tap(item);
+        await t.pumpAndSettle();
+      }
+
+      for (final name in ['Pinned', 'Tasks', 'Exam', 'Python']) {
+        await chip(name);
+      }
+      final search = find.byKey(const ValueKey('search'));
+      await t.enterText(search, 'Solve');
+      await t.testTextInput.receiveAction(TextInputAction.search);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Library tools'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Saved views'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save current view'));
+      await t.pumpAndSettle();
+      await t.enterText(
+        find.widgetWithText(TextField, 'View name'),
+        'Exam prep',
+      );
+      await t.pump();
+      await t.tap(find.widgetWithText(FilledButton, 'Save'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Close saved views'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Clear search'));
+      await t.pumpAndSettle();
+      await chip('All');
+      expect(find.text('Exam unpinned'), findsOneWidget);
+      await chip('Exam prep');
+      expect(t.widget<TextField>(search).controller!.text, 'Solve');
+      expect(find.text('Exam Python'), findsOneWidget);
+      expect(find.text('Exam unpinned'), findsNothing);
+      expect(find.text('Exam missing tag'), findsNothing);
+      expect(find.text('Exam missing task'), findsNothing);
+      expect(find.text('Unrelated schedule'), findsNothing);
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Backlinks lists live incoming links and opens the referencing note',
+    (t) async {
+      final controller = container.read(notesProvider.notifier);
+      final target = Note(id: 'target', title: 'Reference target');
+      final link = NoteBlock(
+        delta: [
+          {
+            'insert': 'Read target',
+            'attributes': {'link': 'nexa://note/target'},
+          },
+          {'insert': '\n'},
+        ],
+      );
+      await controller.put(target);
+      await controller.put(
+        Note(
+          id: 'source',
+          title: 'References it',
+          isArchived: true,
+          blocks: [link],
+        ),
+      );
+      await controller.put(
+        Note(title: 'Deleted source', isDeleted: true, blocks: [link]),
+      );
+      await controller.put(
+        Note(
+          title: 'Unlinked source',
+          blocks: [NoteBlock.text('nexa://note/target')],
+        ),
+      );
+      await launch(t);
+      await t.tap(find.text('Reference target'));
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Note options'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Backlinks'));
+      await t.pumpAndSettle();
+      expect(find.text('References it'), findsOneWidget);
+      expect(find.text('Deleted source'), findsNothing);
+      expect(find.text('Unlinked source'), findsNothing);
+      await t.tap(find.text('References it'));
+      await t.pumpAndSettle();
+      expect(t.widget<NoteEditor>(find.byType(NoteEditor)).noteId, 'source');
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
     'Selected accent persists and tints paper without losing AMOLED black',
     (t) async {
       await launch(t, narrow: true);
@@ -331,7 +519,8 @@ void main() {
       expect(buttonCenter.dy, closeTo(searchBounds.center.dy, 1));
       await t.tap(libraryButton);
       await t.pumpAndSettle();
-      expect(find.byType(PopupMenuItem<String>), findsNWidgets(6));
+      expect(find.byType(PopupMenuItem<String>), findsNWidgets(7));
+      expect(find.text('Saved views').hitTestable(), findsOneWidget);
       expect(find.text('Create & organize'), findsNothing);
       expect(find.text('Templates').hitTestable(), findsOneWidget);
       expect(find.text('Manage labels').hitTestable(), findsOneWidget);

@@ -311,6 +311,60 @@ void main() {
     expect(crypto.keys, isEmpty);
   });
 
+  test(
+    'previous password connects a local note offline and retains that password',
+    () async {
+      final notes = container.read(notesProvider.notifier);
+      await notes.load('master-owner');
+      final note = Note(title: 'Older note', labels: ['Travel']);
+      await notes.put(note);
+      await manager.close(
+        await manager.protect(note, 'original fixture password'),
+      );
+      final locked = notes.notes.single;
+      final account =
+          container.read(vaultAccountProvider) as FixtureVaultAccount;
+      account.fail = true;
+      final grant = await manager.createMaster('2468', false);
+      final opened = await manager.unlock(locked, 'original fixture password');
+      await manager.connectAfterUnlock(opened, grant);
+      await manager.close(opened);
+      expect(account.authentications, 0);
+      expect(notes.notes.single.toJson(), locked.toJson());
+      expect((await crypto.readCardTags(grant.owner))[locked.id]!.skip(1), [
+        'Travel',
+      ]);
+      await manager.close(await manager.unlockWithMaster(locked, grant));
+      await manager.close(
+        await manager.unlock(locked, 'original fixture password'),
+      );
+      await grant.close();
+      expect(crypto.keys, isEmpty);
+    },
+  );
+
+  test('verified Google recovery opens the note even if saving a new wrapper fails', () async {
+    final notes = container.read(notesProvider.notifier);
+    await notes.load('master-owner');
+    final note = Note(
+      title: 'Recovered note',
+      blocks: [NoteBlock.text('Keep this')],
+    );
+    await notes.put(note);
+    final grant = await manager.createMaster('2468', false);
+    await manager.close(await manager.protectWithMaster(note, grant));
+    final locked = notes.notes.single;
+    crypto.masterNotes.clear();
+    crypto.failMasterWrap = true;
+    crypto.failMasterVerificationMarker = true;
+    final opened = await manager.unlockWithMaster(locked, grant);
+    expect(opened.current.preview, 'Keep this');
+    expect(notes.notes.single.toJson(), locked.toJson());
+    await manager.close(opened);
+    await grant.close();
+    expect(crypto.keys, isEmpty);
+  });
+
   test('failed migration preserves original PIN access and closes recovered handles', () async {
     await container.read(notesProvider.notifier).load('master-owner');
     final note = Note(title: 'Old PIN', blocks: [NoteBlock.text('preserve')]);
@@ -890,7 +944,11 @@ void main() {
     locked = container.read(notesProvider).single;
     expect(locked.isLocked, true);
     expect(locked.isDeleted, true);
+    await crypto.saveCardTags('guest', locked.id, 'fixture body', [
+      'Displayed tag',
+    ]);
     await container.read(notesProvider.notifier).purge(locked);
+    expect(await crypto.readCardTags('guest'), isEmpty);
     final purged = container.read(notesProvider).single;
     expect(purged.isPurged, true);
     expect(purged.isLocked, false);

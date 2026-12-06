@@ -22,6 +22,7 @@ class NoteCard extends StatelessWidget {
   final SearchQuery? searchQuery;
   final NoteSearchHit? searchHit;
   final bool selected, selectionMode;
+  final List<String> visibleLockedLabels;
   final int? trashDaysLeft;
   final VoidCallback onTap, onLongPress;
   const NoteCard({
@@ -33,6 +34,7 @@ class NoteCard extends StatelessWidget {
     this.searchHit,
     this.selected = false,
     this.selectionMode = false,
+    this.visibleLockedLabels = const [],
     this.trashDaysLeft,
   });
   @override
@@ -66,6 +68,12 @@ class NoteCard extends StatelessWidget {
       1 => '1 day left',
       _ => '$days days left',
     };
+    final labels = note.isLocked ? visibleLockedLabels : note.labels;
+    final labelText = labels.isEmpty
+        ? ''
+        : note.isLocked
+        ? labels.map((label) => '# $label').join(' · ')
+        : '# ${searchHit?.matchedLabel ?? labels.first}';
     final taskCount = note.taskCount;
     final border = selected ? scheme.primary : scheme.outlineVariant;
     final marker = scheme.brightness == Brightness.dark
@@ -292,11 +300,12 @@ class NoteCard extends StatelessWidget {
                         padding: const EdgeInsets.only(right: 6),
                         child: trailing,
                       ),
-                    if (!note.isLocked && note.labels.isNotEmpty)
+                    if (labelText.isNotEmpty)
                       Expanded(
-                        child: searchQuery == null
+                        child: searchQuery == null || note.isLocked
                             ? Text(
-                                '# ${note.labels.first}',
+                                labelText,
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   color: ink,
@@ -306,8 +315,7 @@ class NoteCard extends StatelessWidget {
                               )
                             : SearchHighlight(
                                 key: ValueKey('search-label-${note.id}'),
-                                text:
-                                    '# ${searchHit?.matchedLabel ?? note.labels.first}',
+                                text: labelText,
                                 query: searchQuery!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

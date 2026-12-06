@@ -277,8 +277,14 @@ class Note {
       : title.trim().isEmpty
       ? 'Untitled note'
       : title;
-  bool get hasCardTitle =>
-      isLocked || isDeleted || isArchived || title.trim().isNotEmpty;
+  bool get hasCardTitle {
+    if (isDeleted) return true;
+    if (!isLocked) return title.trim().isNotEmpty;
+    final name = sealed!.label?.trim();
+    // Older builds saved this placeholder as the public name of an empty title.
+    return name != null && name.isNotEmpty && name != 'Untitled note';
+  }
+
   int get taskCount =>
       isLocked ? 0 : blocks.where((b) => b.kind == BlockKind.checklist).length;
   int get completedTasks => isLocked

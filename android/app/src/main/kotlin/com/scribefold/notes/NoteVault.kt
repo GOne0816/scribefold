@@ -22,6 +22,7 @@ class NoteVault(private val activity: Activity) {
     private val worker = Executors.newSingleThreadExecutor()
     private val access = VaultDeviceAccess(activity)
     private val recovery = VaultAccountRecovery()
+    private val cardTags by lazy { VaultCardTags(activity.applicationContext) }
     private val masterNotes = VaultMasterKeys(activity.getSharedPreferences("vault_master_notes", Activity.MODE_PRIVATE))
     private val masterOwners = mutableMapOf<String, String>()
     private fun owner(call: MethodCall) = requireNotNull(call.argument<String>("owner")).also {
@@ -103,6 +104,20 @@ class NoteVault(private val activity: Activity) {
                     return@execute
                 }
                 val value: Any? = when (call.method) {
+                    "readCardTags" -> cardTags.read(requireNotNull(call.argument<String>("owner")))
+                    "saveCardTags" -> {
+                        cardTags.save(
+                            requireNotNull(call.argument<String>("owner")),
+                            requireNotNull(call.argument<String>("noteId")),
+                            requireNotNull(call.argument<String>("body")),
+                            requireNotNull(call.argument<List<String>>("labels"))
+                        )
+                        null
+                    }
+                    "forgetCardTags" -> {
+                        cardTags.forget(requireNotNull(call.argument<String>("owner")), requireNotNull(call.argument<String>("noteId")))
+                        null
+                    }
                     "masterStatus" -> access.status(masterScope(call))
                     "createMaster" -> registerMaster(call, ByteArray(32).also { SecureRandom().nextBytes(it) })
                     "masterPin" -> registerMaster(call, access.pin(masterScope(call), requireNotNull(call.argument<String>("pin"))))

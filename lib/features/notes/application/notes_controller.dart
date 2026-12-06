@@ -9,17 +9,55 @@ import '../../history/domain/history_ledger.dart';
 import '../../history/domain/note_revision.dart';
 import '../../history/data/version_remote_store.dart';
 import '../../settings/preferences.dart';
+import '../../security/application/locked_card_tags.dart';
+import '../../security/application/vault_crypto.dart';
+import '../../reminders/application/reminder_service.dart';
 
 final localStoreProvider = Provider<LocalStore>(
   (ref) => throw UnimplementedError(),
 );
-final notesProvider = StateNotifierProvider<NotesController, List<Note>>(
-  (ref) => NotesController(
-    ref.watch(localStoreProvider),
-    onHistoryChanged: () => ref.read(historyEpochProvider.notifier).state++,
-    trashRetentionDays: () => ref.read(trashRetentionProvider),
-  ),
-);
+final StateNotifierProvider<NotesController, List<Note>> notesProvider =
+    StateNotifierProvider<NotesController, List<Note>>(
+      (ref) => NotesController(
+        ref.watch(localStoreProvider),
+        onHistoryChanged: () => ref.read(historyEpochProvider.notifier).state++,
+        trashRetentionDays: () => ref.read(trashRetentionProvider),
+        reconcileReminders: (owner, before, after) async {
+          try {
+            final service = ref.read(reminderServiceProvider);
+            await service.reconcile(owner, before, after);
+            if (service.available &&
+                before != null &&
+                !after.isDeleted &&
+                !after.isPurged &&
+                service.textChanged(before, after)) {
+              final live = ref
+                  .read(notesProvider)
+                  .where((note) => note.id == after.id)
+                  .firstOrNull;
+              // An unlocked vault draft is not public reminder content.
+              if (ref.read(notesProvider.notifier).owner == owner &&
+                  live != null &&
+                  !live.isDeleted &&
+                  !live.isPurged &&
+                  live.isLocked == after.isLocked) {
+                await service.refreshText(owner, live);
+              }
+            }
+          } catch (_) {
+            // Reminder cleanup must not interrupt a durable note edit or sync.
+          }
+        },
+        forgetLockedCardTags: (owner, id) async {
+          try {
+            await ref.read(vaultCryptoProvider).forgetCardTags(owner, id);
+            if (ref.mounted) ref.invalidate(lockedCardTagsProvider(owner));
+          } catch (_) {
+            // A missing device cache does not block a durable note change.
+          }
+        },
+      ),
+    );
 final historyEpochProvider = StateProvider<int>((ref) => 0);
 
 class NotesController extends StateNotifier<List<Note>> {
@@ -37,8 +75,16 @@ class NotesController extends StateNotifier<List<Note>> {
   String? _lastHistoryPayload;
   int _protectionGeneration = 0, _durableProtectionGeneration = 0;
   final int Function()? trashRetentionDays;
-  NotesController(this.store, {this.onHistoryChanged, this.trashRetentionDays})
-    : super([]);
+  final Future<void> Function(String owner, String id)? forgetLockedCardTags;
+  final Future<void> Function(String owner, Note? before, Note after)?
+  reconcileReminders;
+  NotesController(
+    this.store, {
+    this.onHistoryChanged,
+    this.trashRetentionDays,
+    this.forgetLockedCardTags,
+    this.reconcileReminders,
+  }) : super([]);
   List<Note> get notes => state;
   Future<void> load([String account = 'guest']) async {
     await flush();
@@ -153,6 +199,7 @@ class NotesController extends StateNotifier<List<Note>> {
     bool markEdited = true,
     bool forceCheckpoint = false,
   }) async {
+    final workspace = owner;
     final previous = state.where((n) => n.id == note.id).firstOrNull;
     if (note.isLocked) history.forgetProtected(note.id);
     final stamp = clock.now().millisecondsSinceEpoch;
@@ -182,6 +229,10 @@ class NotesController extends StateNotifier<List<Note>> {
     state = [...state.where((n) => n.id != saved.id), saved];
     pending.add(saved.id);
     await persist(protecting: note.isLocked && previous?.isLocked != true);
+    await reconcileReminders?.call(workspace, previous, saved);
+    if (note.isPurged || (previous?.isLocked == true && !note.isLocked)) {
+      await forgetLockedCardTags?.call(workspace, note.id);
+    }
     onLocalChange?.call();
   }
 
@@ -284,12 +335,21 @@ class NotesController extends StateNotifier<List<Note>> {
     ),
   );
   Future<void> merge(Iterable<Note> remote) async {
+    final workspace = owner;
+    final clearedTags = <String>{};
+    final changedNotes = <(Note?, Note)>[];
     var protecting = false, notesChanged = false, historyChanged = false;
     final map = {for (final n in state) n.id: n};
     for (final n in remote) {
       final previous = map[n.id];
       final winner = previous == null ? n : newest(previous, n);
       notesChanged |= !identical(previous, winner);
+      if (!identical(previous, winner)) changedNotes.add((previous, winner));
+      if (!identical(previous, winner) &&
+          (winner.isPurged ||
+              (previous?.isLocked == true && !winner.isLocked))) {
+        clearedTags.add(winner.id);
+      }
       if (winner.isPurged) {
         historyChanged |= history.purge(n.id);
       } else if (previous != null && !identical(previous, winner)) {
@@ -312,6 +372,12 @@ class NotesController extends StateNotifier<List<Note>> {
     if (!notesChanged && !historyChanged && error == null) return;
     if (notesChanged) state = map.values.toList();
     await persist(protecting: protecting);
+    for (final (before, after) in changedNotes) {
+      await reconcileReminders?.call(workspace, before, after);
+    }
+    for (final id in clearedTags) {
+      await forgetLockedCardTags?.call(workspace, id);
+    }
     onHistoryChanged?.call();
   }
 

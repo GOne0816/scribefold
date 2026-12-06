@@ -9,6 +9,7 @@ import 'package:scribefold/main.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
 import 'package:scribefold/features/notes/presentation/formatting_toolbar.dart';
+import 'package:scribefold/features/notes/presentation/slash_block_menu.dart';
 import 'package:scribefold/features/notes/presentation/block_drag_feedback.dart';
 import 'package:scribefold/features/settings/preferences.dart';
 
@@ -450,6 +451,80 @@ void main() {
   );
 
   androidWidgets(
+    'slash menu filters at the caret and replaces only the command line',
+    (tester) async {
+      final note = Note(
+        title: 'Slash commands',
+        blocks: [NoteBlock.text('Before\n\nAfter')],
+      );
+      await open(tester, note);
+      await tester.tap(
+        find.byKey(ValueKey('block-surface-${note.blocks.single.id}')),
+      );
+      await tester.pumpAndSettle();
+
+      final controller = editor(tester, 0).controller;
+      controller.replaceText(
+        8,
+        0,
+        'see/check',
+        const TextSelection.collapsed(offset: 17),
+      );
+      await tester.pumpAndSettle();
+      final picker = find.byType(SlashBlockMenu);
+      expect(picker, findsNothing);
+      controller.replaceText(
+        8,
+        9,
+        '/',
+        const TextSelection.collapsed(offset: 9),
+      );
+      await tester.pumpAndSettle();
+
+      final list = find.descendant(of: picker, matching: find.byType(ListView));
+      expect(tester.getSize(list).width, lessThanOrEqualTo(208));
+      expect(tester.getSize(list).height, lessThanOrEqualTo(184));
+      final calendar = find.widgetWithText(ListTile, 'Calendar');
+      expect(calendar.hitTestable(), findsNothing);
+      await tester.scrollUntilVisible(
+        calendar,
+        64,
+        scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
+      );
+      expect(calendar.hitTestable(), findsOneWidget);
+
+      controller.replaceText(
+        9,
+        0,
+        'check',
+        const TextSelection.collapsed(offset: 14),
+      );
+      await tester.pumpAndSettle();
+
+      final option = find.widgetWithText(ListTile, 'Checklist');
+      expect(option, findsOneWidget);
+      expect(find.widgetWithText(ListTile, 'Calendar'), findsNothing);
+      expect(
+        tester.getTopLeft(option).dy -
+            tester.getTopLeft(find.byType(q.QuillEditor).first).dy,
+        lessThan(140),
+      );
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 800));
+      final blocks = container.read(notesProvider).single.blocks;
+      expect(blocks.map((b) => b.kind), [
+        BlockKind.paragraph,
+        BlockKind.checklist,
+        BlockKind.paragraph,
+      ]);
+      expect(blocks.map((b) => b.text.trim()), ['Before', '', 'After']);
+      expect(picker, findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  androidWidgets(
     'plain text and headings use placeholders, and one timestamp changes after editing',
     (tester) async {
       await launch(tester);
@@ -461,7 +536,10 @@ void main() {
           .data!;
       expect(label, startsWith('Created '));
       expect(label, isNot(contains('Updated')));
-      expect(find.text('Write something…'), findsOneWidget);
+      expect(
+        find.text('Start writing or type / to add a block...'),
+        findsOneWidget,
+      );
       expect(
         tester
             .widget<Container>(

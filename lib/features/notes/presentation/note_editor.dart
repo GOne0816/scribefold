@@ -27,6 +27,7 @@ import '../domain/note_structure.dart';
 import '../domain/block_merge.dart';
 import '../../sharing/domain/imported_blocks.dart';
 import 'block_tools.dart';
+import 'slash_block_menu.dart';
 import 'formatting_toolbar.dart';
 import 'block_editor_tile.dart';
 import 'details_block.dart';
@@ -52,6 +53,10 @@ import '../domain/note_labels.dart';
 import '../domain/document_find.dart';
 import 'document_find_highlights.dart';
 import 'document_find_bar.dart';
+import 'backlinks_sheet.dart';
+import '../../reminders/application/reminder_service.dart';
+import '../../reminders/domain/note_reminder.dart';
+import '../../reminders/presentation/reminders_sheet.dart';
 import 'document_find_navigation.dart';
 import '../../images/application/image_importer.dart';
 import '../../images/presentation/image_source_sheet.dart';
@@ -119,7 +124,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   Timer? keyboardRevealTimer;
   Future<void>? caretScroll;
   final undoStack = <Note>[], redoStack = <Note>[];
-  String? active, slash;
+  String? active;
+  ({String id, int start, int end, String query})? slash;
+  final slashStackKey = GlobalKey();
+  final slashAnchor = ValueNotifier<Rect?>(null);
+  bool slashAnchorPending = false;
   bool changing = false, saving = false;
   bool linkTapMayOpen = true;
   PillMenu menu = PillMenu.root;
@@ -153,6 +162,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    pageScroll.addListener(_scheduleSlashAnchor);
     workspace = ref.read(notesProvider.notifier).owner;
     vaultSession = widget.session;
     if (vaultSession != null) vaultManager = ref.read(vaultManagerProvider);
@@ -218,6 +228,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         if (!mounted) return;
         setState(() {
           if (focuses[b.id]?.hasFocus == true) active = b.id;
+          if (slash?.id == b.id && focuses[b.id]?.hasFocus != true) {
+            slash = null;
+          }
         });
         if (focuses[b.id]?.hasFocus == true) {
           _scheduleCaretReveal();
@@ -366,10 +379,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     final controller = controllers[id]!;
     final delta = controller.contentDelta;
     if (jsonEncode(delta) == jsonEncode(note.blocks[index].delta)) {
-      if (active == id) setState(() {}); // Refresh selection-format indicators.
+      if (active == id) {
+        // Keep the menu tied to the command line when the caret moves.
+        setState(() {
+          if (slash?.id == id && slash != _slashAt(id, controller)) {
+            slash = null;
+          }
+        });
+      }
       return;
     }
-    final text = controller.contentText.trimRight();
     final raw = controller.contentText;
     final shortcut = markdownKinds.entries
         .where((e) => raw == '${e.key}\n')
@@ -390,13 +409,114 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     final blocks = [...note.blocks];
     blocks[index] = blocks[index].copyWith(delta: delta);
     _edit(note.copyWith(blocks: blocks));
-    final slashId = text.startsWith('/') && !text.contains('\n') ? id : null;
-    setState(() => slash = slashId);
-    if (slashId != null && menu != PillMenu.types) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _showMenu(PillMenu.types);
+    if (focuses[id]?.hasFocus == true) {
+      if (slash == null) slashAnchor.value = null;
+      setState(() {
+        slash = blocks[index].kind == BlockKind.paragraph
+            ? _slashAt(id, controller)
+            : null;
+        if (slash != null) menu = PillMenu.root;
       });
+      _scheduleSlashAnchor();
     }
+  }
+
+  ({String id, int start, int end, String query})? _slashAt(
+    String id,
+    BlockTextController controller,
+  ) {
+    final selection = controller.selection;
+    final text = controller.contentText;
+    final offset = selection.extentOffset - 1;
+    if (!selection.isCollapsed || offset < 1 || offset >= text.length) {
+      return null;
+    }
+    final start = text.lastIndexOf('\n', offset - 1) + 1;
+    final end = text.indexOf('\n', offset);
+    if (end != offset) return null;
+    final command = text.substring(start, end);
+    if (!RegExp(r'^/[a-zA-Z0-9-]*$').hasMatch(command)) return null;
+    return (id: id, start: start, end: end, query: command.substring(1));
+  }
+
+  void _scheduleSlashAnchor() {
+    if (slash == null || slashAnchorPending) return;
+    slashAnchorPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      slashAnchorPending = false;
+      if (mounted && slash != null) slashAnchor.value = _slashCaret();
+    });
+  }
+
+  Rect? _slashCaret() {
+    final id = slash?.id;
+    final host = slashStackKey.currentContext?.findRenderObject();
+    final render = editorKeys[id]?.currentState?.renderEditor;
+    final selection = controllers[id]?.selection;
+    if (host is! RenderBox ||
+        render == null ||
+        !render.attached ||
+        !render.hasSize ||
+        selection == null) {
+      return null;
+    }
+    final caret = render.getLocalRectForCaret(selection.extent);
+    return Rect.fromPoints(
+      render.localToGlobal(caret.topLeft, ancestor: host),
+      render.localToGlobal(caret.bottomRight, ancestor: host),
+    );
+  }
+
+  void _insertSlashBlocks(
+    ({String id, int start, int end, String query}) command,
+    List<NoteBlock> inserted, {
+    bool pickImage = false,
+  }) {
+    final index = note.blocks.indexWhere((b) => b.id == command.id);
+    final controller = controllers[command.id];
+    if (index < 0 ||
+        controller == null ||
+        _slashAt(command.id, controller) != command ||
+        inserted.isEmpty) {
+      return;
+    }
+    final source = note.blocks[index];
+    final delta = controller.document.toDelta().slice(1);
+    final text = controller.contentText;
+    final before = command.start > 0;
+    final after = command.end + 1 < text.length;
+    final last = inserted.length - 1;
+    final blocks = [...note.blocks]
+      ..replaceRange(index, index + 1, [
+        if (before)
+          source.copyWith(
+            delta: delta.slice(0, command.start).toJson(),
+            gapAfter: 0,
+          ),
+        for (var i = 0; i < inserted.length; i++)
+          if (!after && i == last && source.gapAfter != 0)
+            inserted[i].copyWith(gapAfter: source.gapAfter)
+          else
+            inserted[i],
+        if (after)
+          NoteBlock(
+            id: before ? null : source.id,
+            depth: source.depth,
+            gapAfter: source.gapAfter,
+            delta: delta.slice(command.end + 1).toJson(),
+          ),
+      ]);
+    final first = inserted.first;
+    _rebuild(
+      note.copyWith(blocks: blocks),
+      focus: first.kind == BlockKind.divider
+          ? blocks
+                .skip(index + (before ? 1 : 0) + inserted.length)
+                .firstOrNull
+                ?.id
+          : first.id,
+    );
+    if (pickImage) unawaited(_pickImage(first.id));
   }
 
   void _edit(Note next, {bool record = true}) {
@@ -530,6 +650,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
 
   @override
   void didChangeMetrics() {
+    _scheduleSlashAnchor();
     final view = View.of(context);
     final inset = view.viewInsets.bottom;
     final visible = inset > 0;
@@ -773,8 +894,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   }
 
   void _kind(String id, BlockKind kind) {
-    if (slash != id &&
-        note.blocks.where((b) => b.id == id).firstOrNull?.kind == kind) {
+    if (note.blocks.where((b) => b.id == id).firstOrNull?.kind == kind) {
       return;
     }
     final blocks = note.blocks
@@ -783,10 +903,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               ? b
               : b.copyWith(
                   kind: kind,
-                  delta:
-                      slash == id ||
-                          kind == BlockKind.login ||
-                          kind == BlockKind.details
+                  delta: kind == BlockKind.login || kind == BlockKind.details
                       ? [
                           {'insert': '\n'},
                         ]
@@ -927,9 +1044,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     setState(() {});
   }
 
-  Future<void> _insertTemplate() async {
+  Future<void> _insertTemplate({
+    ({String id, int start, int end, String query})? command,
+  }) async {
     final generation = epoch;
-    final commandBlock = slash;
     final item = await showTemplates(paperKey.currentContext ?? context);
     if (item == null ||
         !mounted ||
@@ -938,12 +1056,20 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       return;
     }
     final baseDepth =
-        note.blocks.where((b) => b.id == active).firstOrNull?.depth ?? 0;
+        note.blocks
+            .where((b) => b.id == (command?.id ?? active))
+            .firstOrNull
+            ?.depth ??
+        0;
     final inserted = BlockCopy(
       workspace,
       jsonEncode(item.blocks.map((b) => b.toJson()).toList()),
     ).instantiate(baseDepth);
     if (inserted.isEmpty) return;
+    if (command != null) {
+      _insertSlashBlocks(command, inserted);
+      return;
+    }
     final blocks = [...note.blocks];
     var at = active == null
         ? blocks.length
@@ -951,7 +1077,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     if (at < 0) at = blocks.length;
     if (at < blocks.length &&
         blocks[at].kind == BlockKind.paragraph &&
-        (blocks[at].text.trim().isEmpty || commandBlock == blocks[at].id)) {
+        blocks[at].text.trim().isEmpty) {
       blocks.removeAt(at);
     } else if (at < blocks.length) {
       at = subtreeEnd(blocks, at);
@@ -1284,6 +1410,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     }
   }
 
+  Future<void> _backlinks(BuildContext context) async {
+    final target = await showBacklinks(context, note.id, workspace);
+    if (mounted && target != null) await _followNote(target);
+  }
+
   Future<void> _labels() async {
     final controller = ref.read(notesProvider.notifier);
     final edits = await showNoteLabels(
@@ -1320,6 +1451,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     dragMotion.dispose();
     WidgetsBinding.instance.removeObserver(this);
     pageScroll.dispose();
+    slashAnchor.dispose();
     title.dispose();
     titleFocus.dispose();
     for (final c in controllers.values) {
@@ -1688,6 +1820,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               _removeLock();
             } else if (value == 'history') {
               _versions();
+            } else if (value == 'backlinks') {
+              _backlinks(context);
+            } else if (value == 'reminders') {
+              showNoteReminders(context, note, workspace);
             } else {
               _labels();
             }
@@ -1729,6 +1865,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                 emphasis: colors.primary,
               ),
               item('history', 'Version history', Icons.history_rounded),
+              item('backlinks', 'Backlinks', Icons.link_rounded),
+              if (ref.read(reminderServiceProvider).available)
+                item(
+                  'reminders',
+                  'Reminders',
+                  Icons.notifications_none_rounded,
+                ),
               item('labels', 'Edit labels', Icons.label_outline_rounded),
               if (note.title.trim().isEmpty)
                 item('today-title', 'Use today as title', Icons.today_outlined),
@@ -1811,7 +1954,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
             _openFind,
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openFind,
         if (findOpen)
-          const SingleActivator(LogicalKeyboardKey.escape): _closeFind,
+          const SingleActivator(LogicalKeyboardKey.escape): _closeFind
+        else if (slash != null)
+          const SingleActivator(LogicalKeyboardKey.escape): _resetEditingTools,
         if (findOpen)
           const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
               _nextFind(-1),
@@ -1824,11 +1969,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
           canPop:
               saveError == null &&
               !findOpen &&
+              slash == null &&
               !privacyBusy &&
               (vaultSession == null || !saving),
           onPopInvokedWithResult: (didPop, _) {
             if (!didPop && findOpen) {
               _closeFind();
+              return;
+            }
+            if (!didPop && slash != null) {
+              _resetEditingTools();
               return;
             }
             if (!didPop &&
@@ -1907,6 +2057,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                 child: Material(
                   color: Colors.transparent,
                   child: Stack(
+                    key: slashStackKey,
                     children: [
                       Positioned.fill(
                         bottom: calendarKeyboard ? inset : 0,
@@ -2061,7 +2212,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                       }
                                     },
                                     itemBuilder: (context, index) {
-                                      _setupBlock(note.blocks[index]);
+                                      final block = note.blocks[index];
+                                      _setupBlock(block);
                                       return KeyedSubtree(
                                         key: ValueKey(note.blocks[index].id),
                                         child: KeyedSubtree(
@@ -2074,6 +2226,25 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                             child: BlockEditorTile(
                                               b: note.blocks[index],
                                               noteId: note.id,
+                                              onCalendarReminder:
+                                                  ref
+                                                      .read(
+                                                        reminderServiceProvider,
+                                                      )
+                                                      .available
+                                                  ? (entry) => editReminder(
+                                                      context,
+                                                      workspace,
+                                                      note.id,
+                                                      ReminderTarget.calendar(
+                                                        block.id,
+                                                        entry,
+                                                        calendarTitle: block
+                                                            .calendar!
+                                                            .title,
+                                                      ),
+                                                    )
+                                                  : null,
                                               previousTiffin:
                                                   note.blocks[index].kind ==
                                                           BlockKind.calendar &&
@@ -2278,6 +2449,33 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                             ],
                           ),
                         ),
+                      if (slash case final command?
+                          when !findOpen && draggingId == null)
+                        Positioned.fill(
+                          child: ValueListenableBuilder<Rect?>(
+                            valueListenable: slashAnchor,
+                            builder: (_, anchor, _) => anchor == null
+                                ? const SizedBox.shrink()
+                                : SlashBlockMenu(
+                                    query: command.query,
+                                    caret: anchor,
+                                    bottomInset: inset + 88,
+                                    onKind: (kind) {
+                                      final source = note.blocks.firstWhere(
+                                        (b) => b.id == command.id,
+                                      );
+                                      _insertSlashBlocks(command, [
+                                        NoteBlock(
+                                          kind: kind,
+                                          depth: source.depth,
+                                        ),
+                                      ], pickImage: kind == BlockKind.image);
+                                    },
+                                    onTemplates: () =>
+                                        _insertTemplate(command: command),
+                                  ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -2329,14 +2527,6 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       onMenu: _showMenu,
       enabled: at >= 0,
       activeKind: at < 0 ? null : note.blocks[at].kind,
-      query: slash == null
-          ? ''
-          : note.blocks
-                    .where((b) => b.id == slash)
-                    .firstOrNull
-                    ?.text
-                    .substring(1) ??
-                '',
       onKind: (kind) {
         final id = active;
         setState(() => menu = PillMenu.root);
@@ -2354,7 +2544,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                 : null);
         if (kind == BlockKind.calendar) {
           if (block?.kind == BlockKind.paragraph &&
-              (block!.text.trim().isEmpty || slash == block.id)) {
+              block!.text.trim().isEmpty) {
             _kind(block.id, kind);
           } else {
             _add(kind);
@@ -2365,7 +2555,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         } else if (kind == BlockKind.calculation) {
           if (block != null &&
               block.kind == BlockKind.paragraph &&
-              (block.text.trim().isEmpty || slash == block.id)) {
+              block.text.trim().isEmpty) {
             _kind(block.id, kind);
           } else {
             _add(kind);
@@ -2377,7 +2567,6 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
           if (block != null &&
               block.kind == BlockKind.paragraph &&
               (block.text.trim().isEmpty ||
-                  slash == block.id ||
                   NoteDetails.fromLabelledText(block.copyText) != null)) {
             _kind(block.id, kind);
           } else {
@@ -2389,8 +2578,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
           if (kind == BlockKind.image && active != null) _pickImage(active!);
         } else if (kind == BlockKind.table) {
           if (block != null &&
-              (block.kind == BlockKind.paragraph && block.text.trim().isEmpty ||
-                  slash == block.id)) {
+              block.kind == BlockKind.paragraph &&
+              block.text.trim().isEmpty) {
             _kind(block.id, kind);
           } else {
             _add(kind);
@@ -2405,8 +2594,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               block.image == null) {
             _pickImage(block.id);
           } else {
-            if (block != null &&
-                (block.text.trim().isEmpty || (slash != null && slash == id))) {
+            if (block != null && block.text.trim().isEmpty) {
               _kind(block.id, kind);
             } else {
               _add(kind);
@@ -2424,15 +2612,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         } else if (kind == BlockKind.login &&
             block.kind != BlockKind.login &&
             block.text.isNotEmpty &&
-            LoginDetails.fromLabelledText(block.copyText) == null &&
-            slash == null) {
+            LoginDetails.fromLabelledText(block.copyText) == null) {
           _add(kind);
         } else if (block.kind == BlockKind.login &&
             kind != BlockKind.login &&
             !block.login!.isEmpty) {
           _add(kind);
         } else if (kind == BlockKind.paragraph &&
-            slash == null &&
             (block.text.trim().isNotEmpty || block.kind == BlockKind.divider)) {
           // Text is a single insert/reuse command. Filled blocks, including code,
           // stay intact; an empty block can be reused without another blank row.
@@ -2507,7 +2693,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   void _showMenu(PillMenu next) {
     setState(() {
       menu = next;
-      if (next == PillMenu.root) slash = null;
+      slash = null;
     });
     if (next.isGridMenu) _scheduleCaretReveal();
   }

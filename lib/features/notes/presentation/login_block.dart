@@ -289,6 +289,9 @@ class _LoginBlockState extends State<LoginBlock> {
                 child: InkWell(
                   onTap: toggle,
                   excludeFromSemantics: true,
+                  splashFactory: NoSplash.splashFactory,
+                  highlightColor: Colors.transparent,
+                  focusColor: Colors.transparent,
                   borderRadius: BorderRadius.circular(9),
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(minHeight: 44),

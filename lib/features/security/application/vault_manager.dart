@@ -19,6 +19,7 @@ import '../../images/data/image_remote.dart';
 import '../../images/domain/note_image.dart';
 import '../../settings/account_controller.dart';
 import '../domain/sealed_note.dart';
+import 'locked_card_tags.dart';
 import 'vault_crypto.dart';
 import 'vault_account.dart';
 import 'vault_remote.dart';
@@ -40,6 +41,7 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
   final sessions = <String, VaultSession>{};
   bool obscured = false;
   Timer? _screenReset;
+
   final VaultCrypto crypto;
   VaultManager(this.ref) : crypto = ref.read(vaultCryptoProvider) {
     WidgetsBinding.instance.addObserver(this);
@@ -134,10 +136,12 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     // A marker is bound to this exact random master key, not just the account.
     // Verify once after setup/reset; subsequent old notes reuse the signed-in
     // account silently. No identity token or PIN is persisted in this marker.
-    final verified = await crypto.masterRecoveryVerified(
-      grant.handle,
-      grant.owner,
-    );
+    var verified = false;
+    try {
+      verified = await crypto.masterRecoveryVerified(grant.handle, grant.owner);
+    } catch (_) {
+      // Read failure requires interactive verification as on a fresh key.
+    }
     grant.check();
     final identity = await grant.external<RecoveryIdentity>(
       () => ref
@@ -146,7 +150,13 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     );
     await waitForVaultForeground();
     grant.check();
-    if (!verified) await crypto.verifyMasterRecovery(grant.handle, grant.owner);
+    if (!verified) {
+      try {
+        await crypto.verifyMasterRecovery(grant.handle, grant.owner);
+      } catch (_) {
+        // The token was verified. Only the shortcut for future opens is lost.
+      }
+    }
     grant.check();
     grant.identity = identity;
     return identity;
@@ -185,8 +195,9 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     }
     final session = await _open(note, grant.owner, key);
     try {
-      if (migrated) await adoptMaster(session, grant);
+      if (migrated) await connectAfterUnlock(session, grant);
       grant.check();
+      session._valid();
       return session;
     } catch (_) {
       await close(session);
@@ -194,52 +205,73 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// Rewrap the existing DEK, never decrypt/recreate the persisted note. Verify
-  /// recovery before retiring old local access, so migration is non-destructive.
-  Future<void> adoptMaster(VaultSession session, MasterGrant grant) =>
-      session.external(() async {
-        grant.check();
-        session._valid();
-        if (session.owner != grant.owner) throw StateError('Account changed.');
-        if (!session.googleRecovery) {
-          final identity = await _migrationIdentity(grant);
-          await crypto.backupAccount(
-            session.handle,
-            session.owner,
-            session.current.id,
-            session.salt,
-            identity.project,
-            identity.token,
-          );
-          session.googleRecovery = true;
-          await session.save(session.current);
-        }
-        grant.check();
-        session._valid();
-        await crypto.wrapMasterNote(
-          grant.handle,
-          session.handle,
-          session.owner,
-          session.current.id,
-          session.salt,
-        );
-        // Check a fresh opaque key before discarding the old device wrapper.
-        final locked = ref
-            .read(notesProvider)
-            .firstWhere((n) => n.id == session.current.id);
-        final probe = await crypto.openMasterNote(
-          grant.handle,
-          session.owner,
-          session.current.id,
-          session.salt,
-        );
-        await _verifyKey(session.owner, locked, probe);
-        await crypto.forgetAccess(
-          session.owner,
-          session.current.id,
-          session.salt,
-        );
-      });
+  /// An already verified note can be read when reconnecting access fails.
+  /// Keep the previous credential available until a replacement is verified.
+  Future<void> connectAfterUnlock(
+    VaultSession session,
+    MasterGrant grant,
+  ) async {
+    try {
+      await adoptMaster(session, grant, enableRecovery: false);
+    } catch (_) {
+      await waitForVaultForeground();
+      session._valid();
+    }
+  }
+
+  /// Bind the verified data key without rewriting an existing backup. Explicit
+  /// recovery setup may create a backup before retiring previous access.
+  Future<void> adoptMaster(
+    VaultSession session,
+    MasterGrant grant, {
+    bool enableRecovery = true,
+  }) => session.external(() async {
+    grant.check();
+    session._valid();
+    if (session.owner != grant.owner) throw StateError('Account changed.');
+    if (enableRecovery && !session.googleRecovery) {
+      final identity = await _migrationIdentity(grant);
+      await crypto.backupAccount(
+        session.handle,
+        session.owner,
+        session.current.id,
+        session.salt,
+        identity.project,
+        identity.token,
+      );
+      session.googleRecovery = true;
+      await session.save(session.current);
+    }
+    grant.check();
+    session._valid();
+    await crypto.wrapMasterNote(
+      grant.handle,
+      session.handle,
+      session.owner,
+      session.current.id,
+      session.salt,
+    );
+    // Check a fresh opaque key before discarding the old device wrapper.
+    final locked = ref
+        .read(notesProvider)
+        .firstWhere((n) => n.id == session.current.id);
+    final probe = await crypto.openMasterNote(
+      grant.handle,
+      session.owner,
+      session.current.id,
+      session.salt,
+    );
+    await _verifyKey(session.owner, locked, probe);
+    grant.check();
+    session._valid();
+    if (session.googleRecovery) {
+      await crypto.forgetAccess(
+        session.owner,
+        session.current.id,
+        session.salt,
+      );
+    }
+  });
 
   Future<VaultSession> protectWithMaster(
     Note note,
@@ -332,6 +364,44 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     return _open(locked, owner, key);
   }
 
+  Future<Map<String, dynamic>> _decryptBody(Note locked, VaultKey key) async {
+    final bytes = await crypto.crypt(
+      key.handle,
+      'nexa:v1:${locked.id}:body',
+      base64Decode(locked.sealed!.payload),
+      decrypt: true,
+      body: true,
+    );
+    // Flutter delivers native platform-channel replies as read-only buffers.
+    final data = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
+    if (data['version'] != 1 ||
+        data['note'] is! Map ||
+        (data['note'] as Map)['id'] != locked.id ||
+        data['history'] is! List ||
+        data['images'] is! Map) {
+      throw const FormatException('Invalid encrypted content.');
+    }
+    return data;
+  }
+
+  Future<void> _rememberCardTags(
+    String owner,
+    Note locked,
+    List<String> labels,
+  ) async {
+    try {
+      await crypto.saveCardTags(
+        owner,
+        locked.id,
+        lockedCardBody(locked),
+        labels,
+      );
+      if (ref.mounted) ref.invalidate(lockedCardTagsProvider(owner));
+    } catch (_) {
+      // A card-display cache failure must not block secure note access.
+    }
+  }
+
   Future<VaultSession> _open(Note locked, String owner, VaultKey key) async {
     final envelope = locked.sealed!;
     VaultSession? value;
@@ -339,20 +409,7 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
       _owner(owner);
       _screenReset?.cancel();
       await crypto.screen(true);
-      final bytes = await crypto.crypt(
-        key.handle,
-        'nexa:v1:${locked.id}:body',
-        base64Decode(envelope.payload),
-        decrypt: true,
-        body: true,
-      );
-      final data = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
-      if (data['version'] != 1 ||
-          data['note'] is! Map ||
-          data['history'] is! List ||
-          data['images'] is! Map) {
-        throw const FormatException('Invalid encrypted content.');
-      }
+      final data = await _decryptBody(locked, key);
       final note = Note.fromJson(
         Map<String, dynamic>.from(data['note'] as Map),
       );
@@ -411,6 +468,7 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
         throw StateError('This note changed. Reopen and try again.');
       }
       sessions['$owner/${note.id}'] = value;
+      await _rememberCardTags(owner, live, note.labels);
       notifyListeners();
       return value;
     } catch (_) {
@@ -427,7 +485,9 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
       await crypto.close(key.handle);
-      if (sessions.isEmpty) await crypto.screen(false);
+      if (sessions.isEmpty) {
+        await crypto.screen(false);
+      }
       rethrow;
     }
   }
@@ -503,7 +563,9 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
       final sessionKey = '$owner/${note.id}';
       if (identical(sessions[sessionKey], value)) sessions.remove(sessionKey);
       await crypto.close(key.handle);
-      if (sessions.isEmpty) await crypto.screen(false);
+      if (sessions.isEmpty) {
+        await crypto.screen(false);
+      }
       rethrow;
     }
   }
@@ -726,6 +788,10 @@ class VaultManager extends ChangeNotifier with WidgetsBindingObserver {
     if (await session._folder.exists()) {
       await session._folder.delete(recursive: true);
     }
+    _scheduleScreenReset();
+  }
+
+  void _scheduleScreenReset() {
     _screenReset?.cancel();
     _screenReset = Timer(const Duration(milliseconds: 350), () async {
       if (sessions.isEmpty) {
@@ -955,7 +1021,9 @@ class VaultSession {
         live.sealed!.payload != sealedPayload) {
       return;
     }
-    final name = SealedNote.cardLabel(current.displayTitle);
+    final name = current.title.trim().isEmpty
+        ? null
+        : SealedNote.cardLabel(current.title);
     if (live.sealed!.label == name) return;
     await notes.put(live.copyWith(sealed: live.sealed!.withLabel(name)));
     _valid();
@@ -1068,10 +1136,15 @@ class VaultSession {
         salt: base64Encode(salt),
         payload: base64Encode(payload),
         images: used.values.toList(),
-        label: showLabel ? SealedNote.cardLabel(draft.displayTitle) : null,
+        label: showLabel && draft.title.trim().isNotEmpty
+            ? SealedNote.cardLabel(draft.title)
+            : null,
       ),
     );
-    await manager.ref.read(notesProvider.notifier).put(locked);
+    final controller = manager.ref.read(notesProvider.notifier);
+    await controller.put(locked);
+    await controller.reconcileReminders?.call(owner, current, draft);
+    await manager._rememberCardTags(owner, locked, draft.labels);
     sealedPayload = locked.sealed!.payload;
     current = draft;
     history = kept;

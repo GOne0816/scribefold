@@ -59,7 +59,6 @@ class FormattingToolbar extends StatelessWidget {
   final ValueChanged<PillMenu> onMenu;
   final ValueChanged<BlockKind> onKind;
   final BlockKind? activeKind;
-  final String query;
   final VoidCallback onIndent,
       onOutdent,
       onChild,
@@ -89,7 +88,6 @@ class FormattingToolbar extends StatelessWidget {
     required this.onMenu,
     required this.onKind,
     required this.activeKind,
-    this.query = '',
     required this.onIndent,
     required this.onOutdent,
     required this.onChild,
@@ -402,7 +400,6 @@ class FormattingToolbar extends StatelessWidget {
               child: menu == PillMenu.types
                   ? _BlockTypePicker(
                       activeKind: activeKind,
-                      query: query,
                       onKind: onKind,
                       onTemplates: onTemplates,
                       onBack: () => onMenu(PillMenu.root),
@@ -470,14 +467,12 @@ class FormattingToolbar extends StatelessWidget {
 
 class _BlockTypePicker extends StatefulWidget {
   final BlockKind? activeKind;
-  final String query;
   final ValueChanged<BlockKind> onKind;
   final VoidCallback? onTemplates;
   final VoidCallback onBack;
 
   const _BlockTypePicker({
     required this.activeKind,
-    required this.query,
     required this.onKind,
     required this.onTemplates,
     required this.onBack,
@@ -496,21 +491,10 @@ class _BlockTypePickerState extends State<_BlockTypePicker> {
 
   @override
   Widget build(BuildContext context) {
-    final query = widget.query.trim().toLowerCase();
-    final matching = query.isNotEmpty;
-    final kinds = matching
-        ? blockNames.keys.where((kind) {
-            return blockNames[kind]!.toLowerCase().contains(query) ||
-                (kind == BlockKind.calculation && 'calculate'.contains(query));
-          })
-        : group.kinds;
     final showTemplates =
-        widget.onTemplates != null &&
-        (matching
-            ? 'templates'.contains(query)
-            : group == BlockTypeGroup.insert);
+        widget.onTemplates != null && group == BlockTypeGroup.insert;
     final items = [
-      for (final kind in kinds)
+      for (final kind in group.kinds)
         _PickerTool(
           label: blockNames[kind]!,
           icon: blockIcons[kind]!,
@@ -527,40 +511,38 @@ class _BlockTypePickerState extends State<_BlockTypePicker> {
     ];
     return _PickerPanel(
       onBack: widget.onBack,
-      heading: matching
-          ? const NexaSectionLabel('Matching blocks')
-          : Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: SegmentedButton<BlockTypeGroup>(
-                expandedInsets: EdgeInsets.zero,
-                showSelectedIcon: false,
-                style: const ButtonStyle(
-                  padding: WidgetStatePropertyAll(
-                    EdgeInsets.symmetric(horizontal: 4),
+      heading: Padding(
+        padding: const EdgeInsets.only(right: 4),
+        child: SegmentedButton<BlockTypeGroup>(
+          expandedInsets: EdgeInsets.zero,
+          showSelectedIcon: false,
+          style: const ButtonStyle(
+            padding: WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 4),
+            ),
+          ),
+          segments: [
+            for (final option in BlockTypeGroup.values)
+              ButtonSegment(
+                value: option,
+                label: Text(
+                  option.label,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                segments: [
-                  for (final option in BlockTypeGroup.values)
-                    ButtonSegment(
-                      value: option,
-                      label: Text(
-                        option.label,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                ],
-                selected: {group},
-                onSelectionChanged: (value) {
-                  setState(() => group = value.single);
-                },
               ),
-            ),
+          ],
+          selected: {group},
+          onSelectionChanged: (value) {
+            setState(() => group = value.single);
+          },
+        ),
+      ),
       items: items,
-      gridKey: ValueKey((group, query)),
+      gridKey: ValueKey(group),
     );
   }
 }

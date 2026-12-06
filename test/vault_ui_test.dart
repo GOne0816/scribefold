@@ -113,9 +113,7 @@ void main() {
   }
 
   Future<void> reopen(WidgetTester tester) async {
-    await tester.tap(
-      find.text(container.read(notesProvider).single.displayTitle),
-    );
+    await tester.tap(find.byType(NoteCard));
     await tester.pumpAndSettle();
     expect(find.text('Unlock note'), findsOneWidget);
     await tester.enterText(
@@ -142,7 +140,7 @@ void main() {
       });
       await launch(tester);
       crypto.cancelMasterScan = true;
-      await tester.tap(find.text('Locked note'));
+      await tester.tap(find.byType(NoteCard));
       await settleIO(tester);
       expect(crypto.masterScans, 1);
       expect(find.byKey(const ValueKey('master-pin-input')), findsOneWidget);
@@ -182,7 +180,11 @@ void main() {
         await container
             .read(notesProvider.notifier)
             .put(
-              Note(title: 'First selection', blocks: [NoteBlock.text('one')]),
+              Note(
+                title: 'First selection',
+                labels: ['Locked group'],
+                blocks: [NoteBlock.text('one')],
+              ),
             );
         await container
             .read(notesProvider.notifier)
@@ -208,9 +210,16 @@ void main() {
       expect(container.read(notesProvider).every((n) => n.isLocked), true);
       expect(find.text('First selection'), findsOneWidget);
       expect(find.text('Second selection'), findsOneWidget);
+      final tag = find.widgetWithText(ChoiceChip, 'Locked group');
+      await tester.ensureVisible(tag);
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(find.text('First selection'), findsOneWidget);
+      expect(find.text('Second selection'), findsNothing);
       expect(manager.sessions, isEmpty);
       expect(crypto.keys, isEmpty);
       expect(find.byKey(const ValueKey('home-selection-pill')), findsNothing);
+      expect(find.text('Show locked tags'), findsNothing);
       await tester.pump(const Duration(milliseconds: 400));
       expect(tester.takeException(), isNull);
     },
@@ -222,17 +231,20 @@ void main() {
       final manager = container.read(vaultManagerProvider);
       final note = Note(
         title: 'Offline migration',
+        labels: ['Offline tag'],
         blocks: [NoteBlock.text('preserved')],
       );
       await tester.runAsync(() async {
         await container.read(notesProvider.notifier).put(note);
         await manager.close(await manager.protectWithPin(note, '1357', false));
+        await crypto.forgetCardTags(manager.owner, note.id);
         final master = await manager.createMaster('2468', false);
         await master.close();
       });
       (container.read(vaultAccountProvider) as FixtureVaultAccount).fail = true;
       await launch(tester);
-      await tester.tap(find.text('Locked note'));
+      expect(find.widgetWithText(ChoiceChip, 'Offline tag'), findsNothing);
+      await tester.tap(find.byType(NoteCard));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('master-pin-input')),
@@ -252,6 +264,14 @@ void main() {
       expect(crypto.accesses, isEmpty);
       await tester.tap(find.byTooltip('Back'));
       await settleIO(tester);
+      final tag = find.widgetWithText(ChoiceChip, 'Offline tag');
+      await tester.ensureVisible(tag);
+      await tester.tap(tag);
+      await tester.pumpAndSettle();
+      expect(tester.widget<NoteCard>(find.byType(NoteCard)).note.id, note.id);
+      expect(find.text('# Offline tag'), findsOneWidget);
+      expect(container.read(notesProvider).single.labels, isEmpty);
+      expect(find.text('Show locked tags'), findsNothing);
       await tester.pump(const Duration(milliseconds: 400));
       expect(crypto.keys, isEmpty);
     },
@@ -308,7 +328,7 @@ void main() {
       await launch(tester);
       crypto.biometricAuthorized = () => tester.binding
           .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-      await tester.tap(find.text('Locked note'));
+      await tester.tap(find.byType(NoteCard));
       for (var i = 0; i < 8; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
@@ -410,7 +430,7 @@ void main() {
       });
       crypto.biometricsAvailable = false;
       await launch(tester);
-      await tester.tap(find.text('Locked note'));
+      await tester.tap(find.byType(NoteCard));
       await settleIO(tester);
       expect(crypto.masterScans, 1);
       expect(find.widgetWithText(TextField, note.title), findsOneWidget);
@@ -760,6 +780,92 @@ void main() {
       await tester.tap(find.byTooltip('Clear search'));
       await tester.pumpAndSettle();
       expect(find.byType(NoteCard), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Locked tags are visible and filter automatically across folders and app resume',
+    (tester) async {
+      final notes = container.read(notesProvider.notifier);
+      final manager = container.read(vaultManagerProvider);
+      final first = Note(
+        id: 'locked-tag-first',
+        labels: ['Travel'],
+        blocks: [NoteBlock.text('Private first body')],
+      );
+      final second = Note(
+        id: 'locked-tag-second',
+        title: 'Account reference',
+        labels: ['Accounts'],
+        isArchived: true,
+        blocks: [NoteBlock.text('Private second body')],
+      );
+      await tester.runAsync(() async {
+        final grant = await manager.createMaster('2468', false);
+        try {
+          for (final note in [first, second]) {
+            await notes.put(note);
+            await manager.close(
+              await manager.protectWithMaster(note, grant, showLabel: true),
+            );
+          }
+        } finally {
+          await grant.close();
+        }
+        final untitled = notes.notes.firstWhere((note) => note.id == first.id);
+        expect(untitled.sealed!.label, isNull);
+        await notes.put(
+          untitled.copyWith(
+            sealed: untitled.sealed!.withLabel('Untitled note'),
+          ),
+        );
+      });
+      await launch(tester);
+      await openLibraryFolder(tester, 'Locked');
+      expect(find.text('Untitled note'), findsNothing);
+      expect(find.text('Locked note'), findsNothing);
+      expect(find.text('Account reference'), findsOneWidget);
+      expect(find.text('Show tags'), findsNothing);
+      expect(find.byKey(const ValueKey('master-pin-input')), findsNothing);
+      expect(find.widgetWithText(ChoiceChip, 'Travel'), findsOneWidget);
+      expect(find.widgetWithText(ChoiceChip, 'Accounts'), findsOneWidget);
+      expect(find.text('# Travel'), findsOneWidget);
+      expect(find.text('# Accounts'), findsOneWidget);
+      expect(find.text('Private first body'), findsNothing);
+      expect(manager.sessions, isEmpty);
+      expect(
+        notes.notes.every((note) => (note.toJson()['labels'] as List).isEmpty),
+        isTrue,
+      );
+      final accounts = find.widgetWithText(ChoiceChip, 'Accounts');
+      await tester.ensureVisible(accounts);
+      await tester.tap(accounts);
+      await tester.pumpAndSettle();
+      expect(tester.widget<NoteCard>(find.byType(NoteCard)).note.id, second.id);
+      await openLibraryFolder(tester, 'Archive');
+      expect(find.widgetWithText(ChoiceChip, 'Travel'), findsNothing);
+      expect(accounts, findsOneWidget);
+      await tester.tap(accounts);
+      await tester.pumpAndSettle();
+      expect(tester.widget<NoteCard>(find.byType(NoteCard)).note.id, second.id);
+      await tester.tap(find.byTooltip('Back to notes'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ChoiceChip, 'Travel'), findsOneWidget);
+      expect(accounts, findsNothing);
+      await openLibraryFolder(tester, 'Locked');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(accounts, findsOneWidget);
+      expect(find.text('# Travel'), findsOneWidget);
+      expect(find.byType(NoteCard), findsNWidgets(2));
+      expect(find.text('Show tags'), findsNothing);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 400)),
+      );
+      expect(crypto.secure, isFalse);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },

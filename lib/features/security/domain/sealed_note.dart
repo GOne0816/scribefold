@@ -43,13 +43,13 @@ class SealedNote {
     return text.substring(0, end);
   }
 
-  SealedNote withLabel(String title) => SealedNote(
+  SealedNote withLabel(String? title) => SealedNote(
     version: version,
     googleRecovery: googleRecovery,
     salt: salt,
     payload: payload,
     images: images,
-    label: cardLabel(title),
+    label: title == null ? null : cardLabel(title),
   );
   factory SealedNote.fromJson(Map<String, dynamic> data) {
     final legacy =

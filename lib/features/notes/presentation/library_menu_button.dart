@@ -77,6 +77,7 @@ class LibraryMenuButton extends StatelessWidget {
         if (canUseTemplates)
           item('templates', 'Templates', Icons.dashboard_customize_outlined),
         item('labels', 'Manage labels', Icons.label_outline_rounded),
+        item('views', 'Saved views', Icons.bookmark_border_rounded),
         const PopupMenuDivider(height: 10),
         for (final folder in _folders)
           item(folder.label, folder.label, folder.icon),

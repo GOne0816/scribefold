@@ -32,6 +32,7 @@ import 'note_editor.dart';
 import '../../security/presentation/password_dialog.dart';
 import '../../security/presentation/master_lock.dart';
 import '../../security/application/vault_failure.dart';
+import '../../security/application/locked_card_tags.dart';
 import '../../security/application/vault_manager.dart';
 import 'note_card.dart';
 import 'lazy_bento_grid.dart';
@@ -40,6 +41,8 @@ import 'note_labels_sheet.dart';
 import 'templates_sheet.dart';
 import 'manage_labels_sheet.dart';
 import 'library_menu_button.dart';
+import '../application/saved_views.dart';
+import 'saved_views_sheet.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -48,8 +51,12 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
-  String query = '', section = 'Notes', filter = 'all';
-  String? label;
+  String query = '', section = 'Notes';
+  bool pinnedOnly = false, tasksOnly = false;
+  Set<String> activeLabels = const {};
+  SavedView? activeView;
+  List<SavedView> savedViews = const [];
+  bool get hasFilters => pinnedOnly || tasksOnly || activeLabels.isNotEmpty;
   final selected = <String>{};
   final tileLayouts = NoteLayoutCache();
   bool editorOpen = false;
@@ -64,22 +71,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<Note>? _preparedSource;
   Object? _preparedFilter;
   List<String> _labels = [];
+  Map<String, List<String>> _cardTags = const {};
   List<Note> _notes = [], _pinned = [], _rest = [];
   int _sectionCount = 0;
   bool get _canCreate => section != 'Trash' && section != 'Locked';
 
   void _prepare(List<Note> all) {
-    final key = (section, filter, label, parsedQuery);
+    final key = (
+      section,
+      pinnedOnly,
+      tasksOnly,
+      activeLabels,
+      parsedQuery,
+      _cardTags,
+    );
     if (_preparedFilter == key && listEquals(_preparedSource, all)) return;
     if (!identical(_preparedSource, all)) {
       tileLayouts.retain({
         for (final n in all)
           if (!n.isPurged) n.id,
       });
-      _labels = knownNoteLabels(all);
     }
     _preparedSource = all;
-    _preparedFilter = key;
     final sectionNotes = all
         .where(
           (n) =>
@@ -92,13 +105,29 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         )
         .toList();
     _sectionCount = sectionNotes.length;
+    _labels = sectionNotes.expand(_labelsFor).toSet().toList()..sort();
+    if (activeView == null &&
+        activeLabels.any((tag) => !_labels.contains(tag))) {
+      activeLabels = activeLabels.intersection(_labels.toSet());
+      selected.clear();
+      selectionMenu = SelectionMenu.actions;
+    }
+    _preparedFilter = (
+      section,
+      pinnedOnly,
+      tasksOnly,
+      activeLabels,
+      parsedQuery,
+      _cardTags,
+    );
     final candidates =
         sectionNotes
             .where(
               (n) =>
-                  (filter != 'important' || n.isPinned) &&
-                  (filter != 'todo' || n.taskCount > 0) &&
-                  (label == null || n.labels.contains(label)),
+                  (!pinnedOnly || n.isPinned) &&
+                  (!tasksOnly || n.taskCount > 0) &&
+                  (activeLabels.isEmpty ||
+                      activeLabels.every(_labelsFor(n).contains)),
             )
             .toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -116,10 +145,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     _rest = _notes.where((n) => !n.isPinned).toList();
   }
 
+  List<String> _labelsFor(Note note) {
+    if (!note.isLocked) return note.labels;
+    if (section == 'Trash') return const [];
+    return labelsForLockedCard(note, _cardTags);
+  }
+
   void _queryChanged(String value) {
     setState(() {
       query = value;
       parsedQuery = SearchQuery(value);
+      activeView = null;
       selected.clear();
       selectionMenu = SelectionMenu.actions;
     });
@@ -133,6 +169,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _filterChanged(VoidCallback change) {
     if (selectionBusy) return;
     setState(() {
+      activeView = null;
       change();
       selected.clear();
       selectionMenu = SelectionMenu.actions;
@@ -143,6 +180,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     workspace = ref.read(notesProvider.notifier).owner;
+    savedViews = _readSavedViews();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _discardEmptyNotes();
     });
@@ -200,8 +238,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         parsedQuery = SearchQuery('');
       }
       section = folder;
-      label = null;
-      filter = 'all';
+      _resetFilters();
+      selected.clear();
+      selectionMenu = SelectionMenu.actions;
+    });
+  }
+
+  void _resetFilters() {
+    pinnedOnly = tasksOnly = false;
+    activeLabels = const {};
+    activeView = null;
+  }
+
+  List<SavedView> _readSavedViews() =>
+      SavedViews(ref.read(preferencesProvider), workspace).read();
+
+  Future<void> _savedViews() async {
+    final owner = workspace;
+    final view = await showSavedViews(
+      context,
+      SavedView(
+        folder: section,
+        query: query,
+        pinned: pinnedOnly,
+        tasks: tasksOnly,
+        labels: activeLabels,
+      ),
+    );
+    if (!mounted || owner != workspace) return;
+    setState(() => savedViews = _readSavedViews());
+    if (view != null) _applySavedView(view);
+  }
+
+  void _applySavedView(SavedView view) {
+    if (selectionBusy) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      section = view.folder;
+      query = view.query;
+      search.text = view.query;
+      parsedQuery = SearchQuery(view.query);
+      pinnedOnly = view.pinned;
+      tasksOnly = view.tasks;
+      activeLabels = view.labels;
+      activeView = view;
       selected.clear();
       selectionMenu = SelectionMenu.actions;
     });
@@ -210,13 +290,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _openLibraryItem(String choice) async {
     if (!mounted || selectionBusy || editorOpen) return;
     switch (choice) {
+      case 'views':
+        await _savedViews();
       case 'templates':
         await _fromTemplate();
       case 'labels':
         await showManageLabels(context);
         if (mounted) {
           setState(() {
-            label = null;
+            activeLabels = const {};
+            activeView = null;
             _preparedSource = null;
           });
         }
@@ -231,7 +314,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final item = await showTemplates(context);
     if (item == null || !mounted || controller.owner != owner) return;
     final note = item.instantiate().copyWith(
-      labels: {...item.labels, ?label}.toList(),
+      labels: {...item.labels, ...activeLabels}.toList(),
     );
     await controller.put(note, markEdited: false);
     if (mounted && controller.owner == owner) await _open(note);
@@ -241,7 +324,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     FocusManager.instance.primaryFocus?.unfocus();
     final note = await ref
         .read(notesProvider.notifier)
-        .create(labels: label == null ? const [] : [label!]);
+        .create(labels: activeLabels.toList());
     HapticFeedback.lightImpact();
     if (mounted) await _open(note);
   });
@@ -281,8 +364,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           context,
           NexaMotion.close,
         ),
-        pageBuilder: (_, animation, _) =>
-            NoteEditor(noteId: note.id, session: session),
+        pageBuilder: (_, _, _) => NoteEditor(noteId: note.id, session: session),
         transitionsBuilder: (routeContext, a, _, child) {
           final theme = notePaperTheme(
             ref
@@ -636,6 +718,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return;
       }
       workspace = owner;
+      savedViews = _readSavedViews();
       searchIndex.clear();
       tileLayouts.clear();
       visibleNotes = const [];
@@ -645,8 +728,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         query = '';
         parsedQuery = SearchQuery('');
         selected.clear();
-        label = null;
-        filter = 'all';
+        _resetFilters();
         section = 'Notes';
         selectionMenu = SelectionMenu.actions;
       });
@@ -655,8 +737,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     // to measure and reorder the whole bento grid for every typed character.
     final all = editorOpen ? visibleNotes : ref.watch(notesProvider);
     if (!editorOpen) visibleNotes = all;
+    _cardTags = section != 'Trash' && all.any((note) => note.isLocked)
+        ? ref.watch(lockedCardTagsProvider(workspace)).value ?? const {}
+        : const {};
     _prepare(all);
-    final labels = _labels, notes = _notes, pinned = _pinned, rest = _rest;
+    final labels = {..._labels, ...activeLabels};
+    final notes = _notes, pinned = _pinned, rest = _rest;
     final searching = !parsedQuery.isEmpty;
     final scheme = Theme.of(context).colorScheme;
     return PopScope(
@@ -859,54 +945,79 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                               showCheckmark: false,
                                               label: const Text('All'),
                                               selected:
-                                                  filter == 'all' &&
-                                                  label == null,
+                                                  !hasFilters &&
+                                                  activeView == null,
                                               onSelected: (_) =>
-                                                  _filterChanged(() {
-                                                    filter = 'all';
-                                                    label = null;
-                                                  }),
+                                                  _filterChanged(_resetFilters),
                                             ),
                                             const SizedBox(width: 8),
                                             ChoiceChip(
                                               showCheckmark: false,
                                               label: const Text('Pinned'),
-                                              selected: filter == 'important',
-                                              onSelected: (_) =>
-                                                  _filterChanged(() {
-                                                    filter = 'important';
-                                                    label = null;
-                                                  }),
+                                              selected: pinnedOnly,
+                                              onSelected: (value) =>
+                                                  _filterChanged(
+                                                    () => pinnedOnly = value,
+                                                  ),
                                             ),
                                             if (section != 'Locked') ...[
                                               const SizedBox(width: 8),
                                               ChoiceChip(
                                                 showCheckmark: false,
                                                 label: const Text('Tasks'),
-                                                selected: filter == 'todo',
-                                                onSelected: (_) =>
-                                                    _filterChanged(() {
-                                                      filter = 'todo';
-                                                      label = null;
-                                                    }),
+                                                selected: tasksOnly,
+                                                onSelected: (value) =>
+                                                    _filterChanged(
+                                                      () => tasksOnly = value,
+                                                    ),
                                               ),
-                                              ...labels.map(
-                                                (l) => Padding(
-                                                  padding:
-                                                      const EdgeInsets.only(
-                                                        left: 8,
+                                            ],
+                                            for (final view in savedViews) ...[
+                                              const SizedBox(width: 8),
+                                              ChoiceChip(
+                                                showCheckmark: false,
+                                                avatar: const Icon(
+                                                  Icons.bookmark_border_rounded,
+                                                  size: 16,
+                                                ),
+                                                label: ConstrainedBox(
+                                                  constraints:
+                                                      const BoxConstraints(
+                                                        maxWidth: 132,
                                                       ),
-                                                  child: ChoiceChip(
-                                                    showCheckmark: false,
-                                                    label: Text(l),
-                                                    selected: label == l,
-                                                    onSelected: (v) =>
-                                                        _filterChanged(() {
-                                                          filter = 'all';
-                                                          label = v ? l : null;
-                                                        }),
+                                                  child: Text(
+                                                    view.name,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                   ),
                                                 ),
+                                                selected:
+                                                    activeView?.id == view.id,
+                                                onSelected: (_) =>
+                                                    _applySavedView(view),
+                                              ),
+                                            ],
+                                            for (final tag in labels) ...[
+                                              const SizedBox(width: 8),
+                                              ChoiceChip(
+                                                showCheckmark: false,
+                                                label: Text(tag),
+                                                selected: activeLabels.contains(
+                                                  tag,
+                                                ),
+                                                onSelected: (value) =>
+                                                    _filterChanged(() {
+                                                      activeLabels = value
+                                                          ? {
+                                                              ...activeLabels,
+                                                              tag,
+                                                            }
+                                                          : activeLabels
+                                                                .difference({
+                                                                  tag,
+                                                                });
+                                                    }),
                                               ),
                                             ],
                                           ],
@@ -1031,6 +1142,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         note: note,
         searchQuery: parsedQuery.isEmpty ? null : parsedQuery,
         searchHit: searchHits[note.id],
+        visibleLockedLabels: note.isLocked
+            ? [
+                ..._labelsFor(note).where(activeLabels.contains),
+                ..._labelsFor(note)
+                    .where((value) => !activeLabels.contains(value)),
+              ]
+            : const [],
         selected: selected.contains(note.id),
         selectionMode: selected.isNotEmpty,
         trashDaysLeft: now == null
@@ -1068,7 +1186,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: 22),
           Text(
-            !parsedQuery.isEmpty || label != null || filter != 'all'
+            !parsedQuery.isEmpty || hasFilters
                 ? 'No matching notes'
                 : section == 'Notes'
                 ? 'No notes yet'
@@ -1081,7 +1199,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            !parsedQuery.isEmpty || label != null || filter != 'all'
+            !parsedQuery.isEmpty || hasFilters
                 ? 'Try another search or label.'
                 : section == 'Notes'
                 ? 'Keep your writing and lists here.'
@@ -1095,20 +1213,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
           ),
-          if (!parsedQuery.isEmpty || label != null || filter != 'all') ...[
+          if (!parsedQuery.isEmpty || hasFilters) ...[
             const SizedBox(height: 12),
             Wrap(
               alignment: WrapAlignment.center,
               spacing: 8,
               children: [
-                if (label != null || filter != 'all')
+                if (hasFilters)
                   TextButton(
                     onPressed: selectionBusy
                         ? null
-                        : () => _filterChanged(() {
-                            label = null;
-                            filter = 'all';
-                          }),
+                        : () => _filterChanged(_resetFilters),
                     child: const Text('Reset filters'),
                   ),
                 if (!parsedQuery.isEmpty)

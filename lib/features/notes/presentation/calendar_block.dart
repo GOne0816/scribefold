@@ -14,7 +14,7 @@ enum _View { calendar, entryForm, cycleForm, details, history, remove }
 
 enum _Add { date, range, goal, cycle, importDates }
 
-enum _Action { edit, remove, close, reopen, next, history }
+enum _Action { edit, remove, close, reopen, next, history, reminder }
 
 class CalendarBlock extends StatefulWidget {
   const CalendarBlock({
@@ -23,6 +23,7 @@ class CalendarBlock extends StatefulWidget {
     required this.reorderIndex,
     this.previousTiffin,
     this.onChanged,
+    this.onReminder,
     this.onFieldFocus,
     this.weekStartsOn,
   });
@@ -31,6 +32,7 @@ class CalendarBlock extends StatefulWidget {
   final int reorderIndex;
   final NoteCalendar? previousTiffin;
   final ValueChanged<NoteCalendar>? onChanged;
+  final ValueChanged<CalendarEntry>? onReminder;
   final EditorFieldFocus? onFieldFocus;
   final int? weekStartsOn;
 
@@ -189,6 +191,8 @@ class _CalendarBlockState extends State<CalendarBlock> {
         _navigate(repeat == null ? _View.entryForm : _View.cycleForm);
       case _Action.remove:
         _navigate(_View.remove);
+      case _Action.reminder:
+        if (item != null) widget.onReminder?.call(item);
       case _Action.close || _Action.reopen:
         if (tracker == null || repeat == null) return;
         final next = action == _Action.close
@@ -760,6 +764,12 @@ class _CalendarBlockState extends State<CalendarBlock> {
       onSelected: (value) => _handleAction(value, item, repeat),
       items: [
         if (editable) action(_Action.edit, 'Edit item', Icons.edit_rounded),
+        if (editable && item?.date != null && widget.onReminder != null)
+          action(
+            _Action.reminder,
+            'Reminder',
+            Icons.notifications_none_rounded,
+          ),
         if (editable && tracker?.canCloseCycle(today) == true)
           action(_Action.close, 'Close cycle', Icons.task_alt_rounded),
         if (editable && tracker?.canUndoCycle == true)

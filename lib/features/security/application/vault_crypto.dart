@@ -193,6 +193,32 @@ class VaultCrypto {
         _scope(owner, noteId, salt),
       );
 
+  Future<Map<String, List<String>>> readCardTags(String owner) async {
+    final data = await channel.invokeMapMethod<String, List<Object?>>(
+      'readCardTags',
+      {'owner': owner},
+    );
+    return {
+      for (final entry in (data ?? const <String, List<Object?>>{}).entries)
+        entry.key: List<String>.from(entry.value),
+    };
+  }
+
+  Future<void> saveCardTags(
+    String owner,
+    String noteId,
+    String body,
+    List<String> labels,
+  ) => channel.invokeMethod<void>('saveCardTags', {
+    'owner': owner,
+    'noteId': noteId,
+    'body': body,
+    'labels': labels,
+  });
+
+  Future<void> forgetCardTags(String owner, String noteId) => channel
+      .invokeMethod<void>('forgetCardTags', {'owner': owner, 'noteId': noteId});
+
   Future<void> close(String handle) =>
       channel.invokeMethod<void>('close', {'handle': handle});
   Future<void> screen(bool secure) =>

@@ -114,6 +114,12 @@ void main() {
       final closedHeight = tester.getSize(animated).height;
       final before = saved().toJson();
       final header = find.byKey(ValueKey('login-toggle-${block.id}'));
+      final interaction = tester.widget<InkWell>(
+        find.descendant(of: header, matching: find.byType(InkWell)),
+      );
+      expect(interaction.splashFactory, NoSplash.splashFactory);
+      expect(interaction.highlightColor, Colors.transparent);
+      expect(interaction.focusColor, Colors.transparent);
       expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
       await tester.tap(header);
       await tester.pump();

@@ -19,6 +19,7 @@ import 'features/notes/application/trash_expiry.dart';
 import 'features/notes/data/local_store.dart';
 import 'features/notes/presentation/home_screen.dart';
 import 'features/sharing/presentation/share_receiver.dart';
+import 'features/reminders/presentation/reminder_receiver.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,7 +73,10 @@ class _NexaAppState extends ConsumerState<NexaApp> {
       builder: (_, child) => PrivacyGuard(
         routes: privacyRoutes,
         navigatorKey: navigatorKey,
-        child: ShareReceiver(navigatorKey: navigatorKey, child: child!),
+        child: ReminderReceiver(
+          navigatorKey: navigatorKey,
+          child: ShareReceiver(navigatorKey: navigatorKey, child: child!),
+        ),
       ),
       home: const AppGate(),
     );

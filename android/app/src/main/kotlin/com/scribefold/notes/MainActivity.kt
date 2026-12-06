@@ -4,6 +4,11 @@ import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import android.content.Intent
+import android.content.SharedPreferences
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.Bundle
 import android.widget.Toast
 
@@ -13,6 +18,17 @@ open class MainActivity : FlutterFragmentActivity() {
     private var clipboardChannel: MethodChannel? = null
     private var imageChannel: MethodChannel? = null
     private var supportChannel: MethodChannel? = null
+    private var reminderChannel: MethodChannel? = null
+    private val reminders by lazy { NoteReminders(applicationContext) }
+    private var openedReminder: Map<String, String>? = null
+    private var permissionReply: MethodChannel.Result? = null
+    private val schedulesChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        reminderChannel?.invokeMethod("schedulesChanged", null)
+    }
+    private val reminderPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        permissionReply?.success(reminders.enabled())
+        permissionReply = null
+    }
     private val images by lazy { NoteImages(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +45,13 @@ open class MainActivity : FlutterFragmentActivity() {
     }
 
     private fun receive(intent: Intent) {
+        if (intent.action == NoteReminders.OPEN) {
+            reminders.opened(intent)?.let {
+                openedReminder = it
+                reminderChannel?.invokeMethod("changed", null)
+            }
+            return
+        }
         try {
             if (inbox.enqueue(intent)) shareChannel?.invokeMethod("changed", null)
         } catch (error: Exception) {
@@ -90,6 +113,58 @@ open class MainActivity : FlutterFragmentActivity() {
                 }
             }
         }
+        reminderChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+            "com.scribefold.notes/reminders").also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                try {
+                    val owner = call.argument<String>("owner")
+                    val note = call.argument<String>("note")
+                    val item = call.argument<String>("item")
+                    when (call.method) {
+                        "permission" -> {
+                            if (Build.VERSION.SDK_INT >= 33 &&
+                                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+                                permissionReply == null) {
+                                permissionReply = result
+                                reminderPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else result.success(reminders.enabled())
+                        }
+                        "list" -> result.success(reminders.forNote(requireNotNull(owner), requireNotNull(note)))
+                        "save" -> {
+                            reminders.save(requireNotNull(owner), requireNotNull(note), requireNotNull(item),
+                                requireNotNull(call.argument<Number>("whenMs")).toLong(),
+                                call.argument<String>("title"), call.argument<String>("body"))
+                            result.success(null)
+                        }
+                        "scheduledNotes" -> result.success(reminders.scheduledNotes(requireNotNull(owner)))
+                        "describe" -> {
+                            reminders.describe(requireNotNull(owner), requireNotNull(note),
+                                call.argument<Boolean>("redact") == true,
+                                call.argument<Map<String, Map<String, String>>>("text").orEmpty())
+                            result.success(null)
+                        }
+                        "cancel" -> {
+                            reminders.cancel(requireNotNull(owner), requireNotNull(note), requireNotNull(item))
+                            result.success(null)
+                        }
+                        "prune" -> {
+                            reminders.prune(requireNotNull(owner), requireNotNull(note), call.argument<List<String>>("keep")?.toSet())
+                            result.success(null)
+                        }
+                        "takeOpened" -> {
+                            result.success(openedReminder)
+                            openedReminder = null
+                            if (intent.action == NoteReminders.OPEN) intent.action = null
+                        }
+                        else -> result.notImplemented()
+                    }
+                } catch (_: Exception) {
+                    if (permissionReply === result) permissionReply = null
+                    result.error("reminder", "Could not update Android reminders.", null)
+                }
+            }
+        }
+        reminders.observe(schedulesChanged)
         shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
             "com.scribefold.notes/share_inbox").also { channel ->
             channel.setMethodCallHandler { call, result ->
@@ -129,6 +204,10 @@ open class MainActivity : FlutterFragmentActivity() {
         imageChannel = null
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
+        reminders.stopObserving(schedulesChanged)
+        reminderChannel?.setMethodCallHandler(null)
+        reminderChannel = null
+        permissionReply = null
         clipboardChannel?.setMethodCallHandler(null)
         clipboardChannel = null
         super.cleanUpFlutterEngine(flutterEngine)

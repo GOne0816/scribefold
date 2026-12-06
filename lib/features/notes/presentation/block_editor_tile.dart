@@ -7,6 +7,7 @@ import 'package:flutter_quill/flutter_quill.dart' as q;
 
 import '../domain/note.dart';
 import '../domain/note_calendar.dart';
+import '../domain/calendar_entry.dart';
 import 'calendar_block.dart';
 import 'block_drag_listener.dart';
 import 'block_text_controller.dart';
@@ -35,6 +36,7 @@ class BlockEditorTile extends StatelessWidget {
   final ValueChanged<NoteTable>? onTableChanged;
   final NoteCalendar? previousTiffin;
   final ValueChanged<NoteCalendar>? onCalendarChanged;
+  final ValueChanged<CalendarEntry>? onCalendarReminder;
   final ValueChanged<bool>? onTableSelectionChanged;
   final int index, number;
   final Color color;
@@ -60,6 +62,7 @@ class BlockEditorTile extends StatelessWidget {
     this.onTableChanged,
     this.previousTiffin,
     this.onCalendarChanged,
+    this.onCalendarReminder,
     this.onTableSelectionChanged,
     this.imageBusy = false,
     this.onImagePick,
@@ -103,6 +106,7 @@ class BlockEditorTile extends StatelessWidget {
               previousTiffin: previousTiffin,
               reorderIndex: index,
               onChanged: onCalendarChanged,
+              onReminder: onCalendarReminder,
               onFieldFocus: onLoginFieldFocus,
               weekStartsOn: ref.watch(calendarWeekStartProvider),
             ),
@@ -321,7 +325,7 @@ class BlockEditorTile extends StatelessWidget {
                                                   ? 'Write a quote…'
                                                   : b.kind == BlockKind.callout
                                                   ? 'Add a thought…'
-                                                  : 'Write something…',
+                                                  : 'Start writing or type / to add a block...',
                                               style: style.copyWith(
                                                 color: scheme.onSurfaceVariant
                                                     .withValues(alpha: .65),

@@ -2,15 +2,16 @@
 
 Scribefold is an Android app for notes and journals. Write offline, organize notes with labels, and connect Google when you want sync across devices.
 
-[Download Scribefold 1.0.43 for Android](https://github.com/GOne0816/scribefold/releases/download/v1.0.43/scribefold-1.0.43-android.apk) · [Release notes and SHA-256](https://github.com/GOne0816/scribefold/releases/tag/v1.0.43)
+[Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest) · [What changed since 1.0.43](docs/RELEASE_1.0.50.md)
 
 ![Scribefold on three phone mockups showing the notes library, editor and settings](docs/media/scribefold-overview.png)
 
 ## What you can do
 
 - Write notes and dated journal entries in the same library. Add checklists, headings, quotes, code, tables, photos and other blocks.
-- Add a Calendar block for events, date ranges, day goals and repeating cycles.
-- Find and organize notes with search, labels, pins, Archive and Trash. Open Templates and Manage labels from the book icon in search. Review and restore previous versions.
+- Add a Calendar block for events, date ranges, day goals and repeating cycles. Schedule reminders for notes or dated events.
+- Type `/` on a blank text line to add a block, and use Backlinks to find notes that link to the one you are reading.
+- Find and organize notes with search, labels, pins, Saved Views, Archive and Trash. Open Saved views, Templates and Manage labels from the Library button in search. Review and restore previous versions.
 - Add collapsible Details and Login cards. Tap a field or a Calculation result to copy it.
 - Write offline and optionally sync with the same Google account on your Android devices.
 - Protect notes with the master PIN and supported fingerprint authentication. Google recovery uses the linked account.
@@ -35,7 +36,7 @@ The three app screenshots use fictional notes rendered from the app. The startup
 - [Developer setup](docs/DEVELOPMENT.md) covers local builds, testing, Firebase and release signing.
 - [Firebase setup](docs/FIREBASE_SETUP.md) covers setting up your own Google sign-in and sync project.
 - [Architecture and data](docs/DEVELOPMENT.md#architecture-and-data) covers storage, sync, and encryption.
-- [What changed in 1.0.43](docs/RELEASE_1.0.43.md) covers updates since 1.0.29.
+- [What changed in 1.0.50](docs/RELEASE_1.0.50.md) covers updates since 1.0.43.
 - [Release history](https://github.com/GOne0816/scribefold/releases) lists updates, Android APKs and their SHA-256 checksums.
 
 The [notes on tables](docs/TABLE_BLOCKS.md), [editor controls](docs/EDITOR_PILL_USABILITY.md), and [security design](docs/MASTER_LOCK.md) include inherited implementation history. Bundled fonts and Flutter Quill retain their respective notices under `assets/fonts/` and `third_party/flutter_quill/`.
