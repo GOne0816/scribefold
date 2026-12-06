@@ -28,6 +28,31 @@ final calendarWeekStartProvider =
       (ref) => CalendarWeekStartController(ref.watch(preferencesProvider)),
     );
 
+const trashRetentionOptions = [7, 14, 30, 90];
+
+final trashRetentionProvider =
+    StateNotifierProvider<TrashRetentionController, int>(
+      (ref) => TrashRetentionController(ref.watch(preferencesProvider)),
+    );
+
+class TrashRetentionController extends StateNotifier<int> {
+  TrashRetentionController(this.preferences)
+    : super(_days(preferences.getInt('trash_retention_days')));
+
+  final SharedPreferences preferences;
+
+  static int _days(int? value) =>
+      trashRetentionOptions.contains(value) ? value! : 30;
+
+  Future<void> set(int days) async {
+    final next = _days(days);
+    if (!await preferences.setInt('trash_retention_days', next)) {
+      throw StateError('Could not save Trash retention.');
+    }
+    if (mounted) state = next;
+  }
+}
+
 class CalendarWeekStartController extends StateNotifier<int> {
   CalendarWeekStartController(this.preferences)
     : super(preferences.getInt('calendar_week_start') == 1 ? 1 : 0);

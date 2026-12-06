@@ -3,12 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../settings/preferences.dart';
 
-import '../../../app/visuals.dart';
 import '../domain/note.dart';
 import 'block_copy_button.dart';
 
 /// Shared editor/history surfaces. Copy actions stay outside the text hit area.
 class StructuredBlockFrame extends ConsumerWidget {
+  static const surfaceRadius = 8.0;
+
   final NoteBlock block;
   final Widget child;
   const StructuredBlockFrame({
@@ -25,39 +26,26 @@ class StructuredBlockFrame extends ConsumerWidget {
     final key = ValueKey('block-frame-${block.id}');
     switch (block.kind) {
       case BlockKind.quote:
-        return Container(
+      case BlockKind.callout:
+        final quote = block.kind == BlockKind.quote;
+        return QuoteCalloutFrame(
           key: key,
-          padding: const EdgeInsets.fromLTRB(12, 6, 2, 6),
-          decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: accent.withValues(alpha: .6), width: 2),
-            ),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Padding(
-                padding: const EdgeInsets.only(top: 3),
-                child: Icon(
-                  Icons.format_quote_rounded,
-                  size: 16,
-                  color: accent,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: child),
-              if (preferences.quoteCopy) ...[
-                const SizedBox(width: 4),
-                BlockCopyButton(
-                  key: ValueKey('copy-quote-${block.id}'),
-                  label: 'Copy quote',
+          quote: quote,
+          action: (quote ? preferences.quoteCopy : preferences.calloutCopy)
+              ? BlockCopyButton(
+                  key: ValueKey(
+                    quote
+                        ? 'copy-quote-${block.id}'
+                        : 'copy-callout-${block.id}',
+                  ),
+                  label: quote ? 'Copy quote' : 'Copy callout',
                   value: block.copyText,
+                  sensitive: !quote,
                   compact: true,
                   controlSize: 24,
-                ),
-              ],
-            ],
-          ),
+                )
+              : null,
+          child: child,
         );
       case BlockKind.code:
         final text = block.copyText;
@@ -69,7 +57,9 @@ class StructuredBlockFrame extends ConsumerWidget {
             color: scheme.brightness == Brightness.dark
                 ? scheme.surfaceContainerLowest
                 : scheme.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(NexaUi.blockRadius),
+            borderRadius: BorderRadius.circular(
+              StructuredBlockFrame.surfaceRadius,
+            ),
             border: Border.all(
               color: scheme.outlineVariant.withValues(alpha: .65),
             ),
@@ -119,60 +109,122 @@ class StructuredBlockFrame extends ConsumerWidget {
             ],
           ),
         );
-      case BlockKind.callout:
-        final lineHeight = MediaQuery.textScalerOf(context).scale(16) * 1.4;
-        return Container(
-          key: key,
-          padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                Color.lerp(scheme.surface, accent, .11)!,
-                Color.lerp(scheme.surface, accent, .045)!,
-              ],
-            ),
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: accent.withValues(alpha: .24)),
-          ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SizedBox(
-                width: 24,
-                height: lineHeight,
-                child: Center(
-                  child: Icon(
-                    Icons.lightbulb_outline_rounded,
-                    size: 17,
-                    color: accent,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(child: child),
-              if (preferences.calloutCopy) ...[
-                const SizedBox(width: 4),
-                Padding(
-                  padding: EdgeInsets.only(
-                    top: lineHeight > 24 ? (lineHeight - 24) / 2 : 0,
-                  ),
-                  child: BlockCopyButton(
-                    key: ValueKey('copy-callout-${block.id}'),
-                    label: 'Copy callout',
-                    value: block.copyText,
-                    sensitive: true,
-                    compact: true,
-                    controlSize: 24,
-                  ),
-                ),
-              ],
-            ],
-          ),
-        );
       default:
         return child;
     }
+  }
+}
+
+/// Gives quotes and callouts distinct layouts in the editor and previews.
+class QuoteCalloutFrame extends StatelessWidget {
+  const QuoteCalloutFrame({
+    super.key,
+    required this.quote,
+    required this.child,
+    this.compact = false,
+    this.action,
+  });
+
+  static const previewPadding = EdgeInsets.symmetric(vertical: 2);
+  static const previewIconSize = 14.0;
+  static const previewGap = 6.0;
+  static const previewMaxLines = 3;
+  static const calloutLabel = 'Callout';
+  static const calloutBodyGap = 3.0;
+  static const calloutPreviewLabelStyle = TextStyle(
+    fontFamily: 'SpaceGrotesk',
+    fontSize: 11,
+    height: 1.25,
+    fontWeight: FontWeight.w600,
+  );
+
+  final bool quote, compact;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = Theme.of(context).colorScheme.primary;
+    if (!quote) {
+      final content = Padding(
+        padding: compact
+            ? previewPadding
+            : const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                ExcludeSemantics(
+                  child: Icon(
+                    Icons.info_outline_rounded,
+                    size: compact ? previewIconSize : 16,
+                    color: accent,
+                  ),
+                ),
+                const SizedBox(width: previewGap),
+                Expanded(
+                  child: Text(
+                    calloutLabel,
+                    style: calloutPreviewLabelStyle.copyWith(
+                      fontSize: compact ? null : 12,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                ?action,
+              ],
+            ),
+            const SizedBox(height: calloutBodyGap),
+            child,
+          ],
+        ),
+      );
+      if (compact) return content;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: accent.withValues(alpha: .075),
+          borderRadius: BorderRadius.circular(
+            StructuredBlockFrame.surfaceRadius,
+          ),
+        ),
+        child: content,
+      );
+    }
+
+    final icon = Icon(
+      Icons.format_quote_rounded,
+      size: compact ? previewIconSize : 17,
+      color: accent,
+    );
+    final content = Padding(
+      padding: compact
+          ? previewPadding
+          : EdgeInsetsDirectional.fromSTEB(12, 8, action == null ? 12 : 6, 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ExcludeSemantics(
+            child: Padding(padding: const EdgeInsets.only(top: 1), child: icon),
+          ),
+          SizedBox(width: compact ? previewGap : 9),
+          Expanded(child: child),
+          if (action != null) ...[const SizedBox(width: 4), action!],
+        ],
+      ),
+    );
+    if (compact) return content;
+    return Stack(
+      children: [
+        PositionedDirectional(
+          start: 1,
+          top: 6,
+          bottom: 6,
+          width: 2,
+          child: ColoredBox(color: accent.withValues(alpha: .72)),
+        ),
+        content,
+      ],
+    );
   }
 }

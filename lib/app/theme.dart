@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'visuals.dart';
 
 // Keep stored color IDs stable for existing notes and cloud rules.
+const noteCardCornerRadius = 14.0;
+
 const accents = <String, Color>{
   'violet': Color(0xffbba5ff),
   'cyan': Color(0xff63ded6),

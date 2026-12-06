@@ -7,6 +7,7 @@ import '../../../app/motion.dart';
 import 'document_find_highlights.dart';
 import 'nexa_rich_text.dart';
 import 'block_copy_button.dart';
+import 'details_card_surface.dart';
 import 'block_drag_listener.dart';
 import 'editor_field_focus.dart';
 
@@ -163,6 +164,19 @@ class _LoginBlockState extends State<LoginBlock> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final toggleLabel = expanded
+        ? 'Collapse login details'
+        : editable
+        ? 'Edit login details'
+        : 'View login details';
+    void toggle() {
+      if (expanded) {
+        _collapse();
+      } else {
+        setState(() => expanded = true);
+      }
+    }
+
     Widget copy(int index) => BlockCopyButton(
       key: ValueKey(
         'login-copy-${index == 1 ? 'account' : 'password'}-${widget.block.id}',
@@ -173,7 +187,7 @@ class _LoginBlockState extends State<LoginBlock> {
       sensitive: true,
       compact: true,
     );
-    Widget field(int i, String hint, IconData icon) => TextField(
+    Widget field(int i, String hint) => TextField(
       key: keys[i],
       controller: fields[i],
       focusNode: focuses[i],
@@ -203,16 +217,7 @@ class _LoginBlockState extends State<LoginBlock> {
         contentPadding: const EdgeInsets.symmetric(vertical: 12),
         suffixIconConstraints: const BoxConstraints(minHeight: 44),
         suffixIcon: i == 0
-            ? IconButton(
-                tooltip: 'Collapse login details',
-                onPressed: _collapse,
-                icon: const Icon(Icons.keyboard_arrow_up_rounded, size: 20),
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 44,
-                ),
-                padding: EdgeInsets.zero,
-              )
+            ? null
             : Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -261,110 +266,131 @@ class _LoginBlockState extends State<LoginBlock> {
         }
       },
     );
-    final card = Container(
-      key: ValueKey('block-surface-${widget.block.id}'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: .055),
-        border: Border.all(color: colors.primary.withValues(alpha: .19)),
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: expanded
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                fieldRow(
-                  0,
-                  'Platform / site',
-                  Icons.language_rounded,
-                  field,
-                  colors,
-                ),
-                Divider(
-                  height: 1,
-                  color: colors.outlineVariant.withValues(alpha: .45),
-                ),
-                fieldRow(
-                  1,
-                  'Email / username / ID',
-                  Icons.person_outline_rounded,
-                  field,
-                  colors,
-                ),
-                Divider(
-                  height: 1,
-                  color: colors.outlineVariant.withValues(alpha: .45),
-                ),
-                fieldRow(2, 'Password', Icons.key_rounded, field, colors),
-              ],
-            )
-          : Row(
-              children: [
-                SizedBox(
-                  width: 30,
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Icon(
-                      Icons.key_rounded,
-                      size: 17,
-                      color: colors.primary,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () => setState(() => expanded = true),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+    final divider = Divider(
+      height: 1,
+      indent: 34,
+      endIndent: 6,
+      color: colors.outlineVariant.withValues(alpha: .32),
+    );
+    final header = Row(
+      children: [
+        Expanded(
+          child: TextFieldTapRegion(
+            child: Tooltip(
+              message: toggleLabel,
+              triggerMode: TooltipTriggerMode.manual,
+              excludeFromSemantics: true,
+              child: Semantics(
+                key: ValueKey('login-toggle-${widget.block.id}'),
+                label: toggleLabel,
+                button: true,
+                expanded: expanded,
+                onTap: toggle,
+                child: InkWell(
+                  onTap: toggle,
+                  excludeFromSemantics: true,
+                  borderRadius: BorderRadius.circular(9),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
                       children: [
-                        _summary(
-                          context,
-                          data.platform.trim().isEmpty
-                              ? 'Login details'
-                              : data.platform,
-                          false,
-                          const TextStyle(
-                            fontFamily: 'SpaceGrotesk',
-                            fontSize: 14,
-                            height: 1.3,
-                            fontWeight: FontWeight.w600,
+                        Container(
+                          width: 30,
+                          height: 30,
+                          margin: const EdgeInsetsDirectional.only(
+                            start: 1,
+                            end: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.primary.withValues(alpha: .12),
+                            borderRadius: BorderRadius.circular(9),
+                          ),
+                          child: Icon(
+                            Icons.vpn_key_outlined,
+                            size: 16,
+                            color: colors.primary,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        _summary(
-                          context,
-                          data.account.isEmpty
-                              ? 'Add email / username / ID'
-                              : data.account,
-                          true,
-                          TextStyle(
-                            fontFamily: 'Roboto',
-                            fontSize: 12,
-                            height: 1.3,
-                            color: colors.onSurfaceVariant,
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _summary(
+                                context,
+                                expanded || data.platform.trim().isEmpty
+                                    ? 'Login details'
+                                    : data.platform,
+                                false,
+                                const TextStyle(
+                                  fontFamily: 'SpaceGrotesk',
+                                  fontSize: 14,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              if (!expanded) ...[
+                                const SizedBox(height: 2),
+                                _summary(
+                                  context,
+                                  data.account.isEmpty
+                                      ? 'Add email / username / ID'
+                                      : data.account,
+                                  true,
+                                  TextStyle(
+                                    fontFamily: 'Roboto',
+                                    fontSize: 12,
+                                    height: 1.3,
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
                 ),
-                copy(1),
-                copy(2),
-                IconButton(
-                  tooltip: editable
-                      ? 'Edit login details'
-                      : 'View login details',
-                  onPressed: () => setState(() => expanded = true),
-                  constraints: const BoxConstraints.tightFor(
-                    width: 28,
-                    height: 44,
-                  ),
-                  padding: EdgeInsets.zero,
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 20),
-                ),
-              ],
+              ),
             ),
+          ),
+        ),
+        if (!expanded) ...[copy(1), copy(2)],
+      ],
+    );
+    final card = DetailsCardSurface(
+      key: ValueKey('block-surface-${widget.block.id}'),
+      cardFace: true,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            header,
+            if (expanded) ...[
+              divider,
+              fieldRow(
+                0,
+                'Platform / site',
+                Icons.language_rounded,
+                field,
+                colors,
+              ),
+              divider,
+              fieldRow(
+                1,
+                'Email / username / ID',
+                Icons.person_outline_rounded,
+                field,
+                colors,
+              ),
+              divider,
+              fieldRow(2, 'Password', Icons.key_rounded, field, colors),
+            ],
+          ],
+        ),
+      ),
     );
     // Match Details cards: reveal at native text size, clipping only the card's
     // height. Keep the same wrapper while focusing/typing so fields and their
@@ -388,23 +414,25 @@ class _LoginBlockState extends State<LoginBlock> {
     int i,
     String hint,
     IconData icon,
-    Widget Function(int, String, IconData) field,
+    Widget Function(int, String) field,
     ColorScheme colors,
-  ) => Row(
-    children: [
-      SizedBox(
-        width: 30,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Icon(
-            icon,
-            key: ValueKey('login-leading-$i-${widget.block.id}'),
-            size: 17,
-            color: colors.onSurfaceVariant,
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 6),
+    child: Row(
+      children: [
+        SizedBox(
+          width: 28,
+          child: Center(
+            child: Icon(
+              icon,
+              key: ValueKey('login-leading-$i-${widget.block.id}'),
+              size: 17,
+              color: colors.primary,
+            ),
           ),
         ),
-      ),
-      Expanded(child: field(i, hint, icon)),
-    ],
+        Expanded(child: field(i, hint)),
+      ],
+    ),
   );
 }

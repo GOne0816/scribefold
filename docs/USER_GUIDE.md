@@ -2,7 +2,7 @@
 
 ## Install and start
 
-1. Download the [signed Android APK](https://github.com/GOne0816/scribefold/releases/download/v1.0.10/scribefold-1.0.10-android.apk). Android 7.0 (API 24) is the minimum. This release was verified on a Samsung Galaxy S23 FE.
+1. Download the [signed Android APK](https://github.com/GOne0816/scribefold/releases/download/v1.0.43/scribefold-1.0.43-android.apk). Android 7.0 (API 24) is the minimum. This release was verified on a Samsung Galaxy S23 FE.
 2. Open the downloaded APK. Android may ask you to allow installation from the browser or file manager you used.
 3. Choose **Start on this device** to use the local library or **Continue with Google** for sync.
 
@@ -10,9 +10,11 @@ For an in-place update, open the new APK over the existing Scribefold installati
 
 ## Notes and journaling
 
-- Tap **New note** to start writing. Scribefold autosaves. To create a dated journal entry, use **Library → New journal entry**. Journal entries get a journal label and show in the same library.
+- Tap **New note** to start writing. Scribefold autosaves. To date an untitled note, open the editor’s **Note options → Use today as title**. Add a label if you want to group journal entries.
 - The editor pill groups **Block**, **Format**, and **More**. Block types include headings, lists, checklists, quotes, code, tables, images, and structured blocks.
-- Use search and label filters in the library. The Library menu opens **Archive**, **Trash**, and **Locked**. Within a note, open **Find in note** or **Version history** from the editor menu.
+- Use search and label filters in the library. Tap the book icon at the right of search to reach **Templates**, **Manage labels**, **Archive**, **Locked**, and **Trash**. Within a note, open **Find in note** or **Version history** from the editor menu.
+- Tap a Details or Login card’s title to expand it, then tap a displayed value to copy it. Tap a Calculation result to copy that result.
+- Set **Trash retention** to 7, 14, 30, or 90 days in Settings. Trashed notes show their remaining time.
 - The settings sheet has **Account**, **Preferences**, and **More** tabs. Search for a setting to jump to it. Under Appearance you can choose Light, Dark, System, the accent, or AMOLED black. A note's color controls its editor accent.
 
 ## Sync and backup

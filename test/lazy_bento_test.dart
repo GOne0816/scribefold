@@ -8,6 +8,7 @@ import 'package:scribefold/app/theme.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/data/local_store.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
+import 'package:scribefold/features/notes/domain/note_details.dart';
 import 'package:scribefold/features/notes/presentation/home_screen.dart';
 import 'package:scribefold/features/notes/presentation/note_editor.dart';
 import 'package:scribefold/features/notes/presentation/note_card.dart';
@@ -279,6 +280,47 @@ void main() {
       await tester.pumpAndSettle();
       final dynamic state = tester.state(find.byType(HomeScreen));
       expect(state.selected, {'pinned-small'});
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Auto keeps compact cards in one column using visible preview content',
+    (tester) async {
+      final wallet = Note(
+        title: 'Sample wallet',
+        blocks: [
+          for (var i = 0; i < NoteTileLayout.previewBlockLimit; i++)
+            NoteBlock(
+              kind: BlockKind.details,
+              details: NoteDetails(
+                name: 'Card ${i + 1}',
+                rows: [
+                  DetailEntry(
+                    label: 'Reference',
+                    value: 'hidden example ' * 60,
+                  ),
+                ],
+              ),
+            ),
+          NoteBlock.text('A long paragraph beyond the preview. ' * 60),
+        ],
+      );
+      final short = Note(
+        title: 'Short note',
+        blocks: [NoteBlock.text('One idea.')],
+      );
+      final explicitWide = Note(
+        title: 'Manual width',
+        blocks: [NoteBlock.text('One idea.')],
+        tileSize: TileSize.wide,
+      );
+      await launch(tester, [wallet, short, explicitWide]);
+      Size tile(Note note) =>
+          tester.getSize(find.byKey(ValueKey('note-tile-${note.id}')));
+      expect(tile(wallet).width, tile(short).width);
+      expect(tile(wallet).width, lessThan(220));
+      expect(tile(explicitWide).width, greaterThan(tile(wallet).width * 2));
       expect(tester.takeException(), isNull);
     },
   );

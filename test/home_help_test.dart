@@ -189,12 +189,25 @@ void main() {
       for (final folder in ['Locked', 'Archive', 'Trash']) {
         expect(find.text(folder), findsNothing);
       }
-      await openLibraryFolder(t, 'Archive');
-      expect(find.text('Morning entry'), findsNothing);
-      expect(find.text('No archived notes'), findsOneWidget);
-      await t.tap(find.byTooltip('Back to notes'));
-      await t.pumpAndSettle();
-      expect(find.text('Morning entry'), findsOneWidget);
+      final search = find.byKey(const ValueKey('search'));
+      final settings = find.byTooltip('Settings and account');
+      final notesTitle = t.getTopLeft(find.text('My notes'));
+      final searchPosition = t.getTopLeft(search);
+      final settingsPosition = t.getCenter(settings);
+      for (final (folder, title) in [
+        ('Archive', 'Archive'),
+        ('Locked', 'Locked notes'),
+        ('Trash', 'Trash'),
+      ]) {
+        await openLibraryFolder(t, folder);
+        expect(find.text('Morning entry'), findsNothing);
+        expect(t.getTopLeft(find.text(title)), notesTitle);
+        expect(t.getTopLeft(search), searchPosition);
+        expect(t.getCenter(settings), settingsPosition);
+        await t.tap(find.byTooltip('Back to notes'));
+        await t.pumpAndSettle();
+        expect(find.text('Morning entry'), findsOneWidget);
+      }
       expect(t.takeException(), isNull);
     },
   );
@@ -261,41 +274,73 @@ void main() {
     },
   );
 
-  testWidgetsAtFixedTime('Library creates a dated journal entry', (t) async {
-    await launch(t, narrow: true);
-    final date = MaterialLocalizations.of(
-      t.element(find.byTooltip('Library tools')),
-    ).formatFullDate(DateTime(2026, 11, 7));
-    await t.tap(find.byTooltip('Library tools'));
-    await t.pumpAndSettle();
-    await t.tap(find.text('New journal entry'));
-    await t.pumpAndSettle();
-
-    expect(find.byType(NoteEditor), findsOneWidget);
-    final entry = container.read(notesProvider).single;
-    expect(entry.title, date);
-    expect(entry.labels, ['journal']);
-
-    await t.tap(find.byTooltip('Back'));
-    await t.pumpAndSettle();
-    expect(find.text(date), findsOneWidget);
-    expect(t.takeException(), isNull);
-  });
+  testWidgetsAtFixedTime(
+    'Library folders remain selectable with the existing journal notes',
+    (t) async {
+      final entry = Note(
+        title: 'Past entry',
+        labels: ['journal'],
+        blocks: [NoteBlock.text('A saved note')],
+      );
+      await container.read(notesProvider.notifier).put(entry);
+      await launch(t, narrow: true);
+      await t.tap(find.byTooltip('Library tools'));
+      await t.pumpAndSettle();
+      expect(find.text('New journal entry'), findsNothing);
+      expect(find.text('Templates').hitTestable(), findsOneWidget);
+      expect(find.text('Manage labels').hitTestable(), findsOneWidget);
+      await t.tap(find.text('Archive').last);
+      await t.pumpAndSettle();
+      expect(find.text('No archived notes'), findsOneWidget);
+      await t.tap(find.byTooltip('Library tools'));
+      await t.pumpAndSettle();
+      final activeFolder = find.widgetWithText(
+        PopupMenuItem<String>,
+        'Archive',
+      );
+      expect(
+        find.descendant(
+          of: activeFolder,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.selected == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+      await t.tap(find.text('Notes').last);
+      await t.pumpAndSettle();
+      expect(find.text(entry.title), findsOneWidget);
+      expect(container.read(notesProvider).single.labels, ['journal']);
+      expect(t.takeException(), isNull);
+    },
+  );
 
   testWidgetsAtFixedTime(
-    'Home exposes Library outside search, makes sync actionable and keeps empty capture one tap',
+    'Home exposes Library inside search, makes sync actionable and keeps empty capture one tap',
     (t) async {
       await launch(t, narrow: true);
       expect(find.text('My notes'), findsOneWidget);
       final libraryButton = find.byTooltip('Library tools');
       expect(libraryButton.hitTestable(), findsOneWidget);
-      expect(
-        t.getCenter(libraryButton).dy,
-        lessThan(t.getCenter(find.text('Pinned')).dy),
-      );
+      final search = find.byKey(const ValueKey('search'));
+      final searchBounds = t.getRect(search);
+      final buttonCenter = t.getCenter(libraryButton);
+      expect(searchBounds.contains(buttonCenter), isTrue);
+      expect(buttonCenter.dx, greaterThan(searchBounds.right - 48));
+      expect(buttonCenter.dy, closeTo(searchBounds.center.dy, 1));
       await t.tap(libraryButton);
       await t.pumpAndSettle();
-      expect(find.text('Folders'), findsOneWidget);
+      expect(find.byType(PopupMenuItem<String>), findsNWidgets(6));
+      expect(find.text('Create & organize'), findsNothing);
+      expect(find.text('Templates').hitTestable(), findsOneWidget);
+      expect(find.text('Manage labels').hitTestable(), findsOneWidget);
+      expect(find.byIcon(Icons.auto_stories_outlined), findsOneWidget);
+      final anchor = t.getRect(libraryButton);
+      final templates = t.getRect(find.text('Templates'));
+      final labels = t.getRect(find.text('Manage labels'));
+      expect(templates.top, greaterThan(anchor.bottom));
+      expect(labels.top - anchor.bottom, lessThan(90));
       for (final folder in ['Notes', 'Archive', 'Locked', 'Trash']) {
         expect(find.text(folder).hitTestable(), findsOneWidget);
       }
@@ -304,10 +349,17 @@ void main() {
         find.byKey(const ValueKey('help-capture')),
         matchesGoldenFile('goldens/library-menu-compact.png'),
       );
-      await t.tap(find.byTooltip('Close library'));
+      await t.tapAt(const Offset(10, 10));
       await t.pumpAndSettle();
-      final search = t.widget<TextField>(find.byKey(const ValueKey('search')));
-      expect(search.decoration!.suffixIcon, isNull);
+      await t.enterText(search, 'Something');
+      await t.pumpAndSettle();
+      final clear = find.byTooltip('Clear search');
+      expect(clear.hitTestable(), findsOneWidget);
+      expect(t.getCenter(clear).dx, lessThan(t.getCenter(libraryButton).dx));
+      await t.tap(clear);
+      await t.pumpAndSettle();
+      expect(t.widget<TextField>(search).controller!.text, isEmpty);
+      expect(libraryButton.hitTestable(), findsOneWidget);
       await t.tap(find.text('Local'));
       await t.pumpAndSettle();
       expect(find.byType(SettingsSheet), findsOneWidget);

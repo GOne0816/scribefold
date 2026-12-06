@@ -237,8 +237,18 @@ void main() {
         await launch(tester, light: light, app: true);
         await tester.tap(find.text('A consistent space'));
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Note options'));
+        final options = find.byTooltip('Note options');
+        await tester.tap(options);
         await tester.pumpAndSettle();
+        expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+        expect(
+          tester.getTopLeft(find.text('Find in note')).dy,
+          greaterThan(tester.getBottomLeft(options).dy),
+        );
+        expect(
+          tester.getTopLeft(find.text('Version history')).dy,
+          lessThan(tester.getTopLeft(find.text('Lock & encrypt')).dy),
+        );
         await expectLater(
           find.byKey(const ValueKey('visual-capture')),
           matchesGoldenFile(

@@ -1,5 +1,3 @@
-import 'package:clock/clock.dart';
-
 import 'dart:io';
 
 import '../../images/application/image_loader.dart';
@@ -19,9 +17,11 @@ import '../../../app/visuals.dart';
 import '../../../app/motion.dart';
 import '../../../app/theme.dart';
 import '../../settings/settings_sheet.dart';
+import '../../settings/preferences.dart';
 import '../../settings/account_controller.dart';
 import '../../help/domain/help_guides.dart';
 import '../application/notes_controller.dart';
+import '../application/trash_expiry.dart';
 import '../application/sync_engine.dart' show SyncPhase;
 import '../data/markdown_export.dart';
 import '../domain/note.dart';
@@ -39,7 +39,7 @@ import 'home_selection_pill.dart';
 import 'note_labels_sheet.dart';
 import 'templates_sheet.dart';
 import 'manage_labels_sheet.dart';
-import 'library_sheet_frame.dart';
+import 'library_menu_button.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -66,7 +66,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<String> _labels = [];
   List<Note> _notes = [], _pinned = [], _rest = [];
   int _sectionCount = 0;
-  static const _folders = ['Notes', 'Archive', 'Locked', 'Trash'];
   bool get _canCreate => section != 'Trash' && section != 'Locked';
 
   void _prepare(List<Note> all) {
@@ -208,83 +207,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
-  Future<void> _showLibrary() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (sheet) => LibrarySheetFrame(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            NexaSheetHeader(
-              title: 'Library',
-              closeLabel: 'Close library',
-              onClose: () => Navigator.pop(sheet),
-            ),
-            Expanded(
-              child: ListView(
-                children: [
-                  const SizedBox(height: 12),
-                  const NexaSectionLabel('Folders'),
-                  const SizedBox(height: 8),
-                  LayoutBuilder(
-                    builder: (_, constraints) => Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final folder in _folders)
-                          SizedBox(
-                            width: (constraints.maxWidth - 8) / 2,
-                            child: _folderButton(sheet, folder),
-                          ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const NexaSectionLabel('Create & organize'),
-                  const SizedBox(height: 8),
-                  NexaPanel(
-                    padding: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        if (_canCreate) ...[
-                          _libraryAction(
-                            sheet,
-                            'journal',
-                            'New journal entry',
-                            Icons.book_outlined,
-                          ),
-                          const Divider(height: 1, indent: 16, endIndent: 16),
-                          _libraryAction(
-                            sheet,
-                            'templates',
-                            'Templates',
-                            Icons.dashboard_customize_outlined,
-                          ),
-                          const Divider(height: 1, indent: 16, endIndent: 16),
-                        ],
-                        _libraryAction(
-                          sheet,
-                          'labels',
-                          'Manage labels',
-                          Icons.label_outline_rounded,
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || choice == null) return;
+  Future<void> _openLibraryItem(String choice) async {
+    if (!mounted || selectionBusy || editorOpen) return;
     switch (choice) {
-      case 'journal':
-        await _newJournalEntry();
       case 'templates':
         await _fromTemplate();
       case 'labels':
@@ -300,49 +225,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Widget _folderButton(BuildContext sheet, String folder) {
-    final colors = Theme.of(sheet).colorScheme;
-    final active = folder == section;
-    return Semantics(
-      selected: active,
-      child: TextButton.icon(
-        onPressed: () => Navigator.pop(sheet, folder),
-        style: TextButton.styleFrom(
-          alignment: Alignment.centerLeft,
-          foregroundColor: active
-              ? colors.onPrimaryContainer
-              : colors.onSurface,
-          backgroundColor: active
-              ? colors.primaryContainer
-              : colors.surfaceContainerHigh,
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-        icon: Icon(switch (folder) {
-          'Locked' => Icons.lock_outline_rounded,
-          'Archive' => Icons.inventory_2_outlined,
-          'Trash' => Icons.delete_outline_rounded,
-          _ => Icons.notes_rounded,
-        }, size: 18),
-        label: Text(folder),
-      ),
-    );
-  }
-
-  Widget _libraryAction(
-    BuildContext sheet,
-    String action,
-    String title,
-    IconData icon,
-  ) => ListTile(
-    leading: Icon(icon, size: 20),
-    title: Text(title),
-    trailing: const Icon(Icons.chevron_right_rounded, size: 18),
-    onTap: () => Navigator.pop(sheet, action),
-  );
-
   Future<void> _fromTemplate() => _run(() async {
     final controller = ref.read(notesProvider.notifier),
         owner = ref.read(notesProvider.notifier).owner;
@@ -351,16 +233,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final note = item.instantiate().copyWith(
       labels: {...item.labels, ?label}.toList(),
     );
-    await controller.put(note, markEdited: false);
-    if (mounted && controller.owner == owner) await _open(note);
-  });
-
-  Future<void> _newJournalEntry() => _run(() async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    final date = MaterialLocalizations.of(context).formatFullDate(clock.now());
-    final controller = ref.read(notesProvider.notifier);
-    final owner = controller.owner;
-    final note = Note(title: date, labels: {'journal', ?label}.toList());
     await controller.put(note, markEdited: false);
     if (mounted && controller.owner == owner) await _open(note);
   });
@@ -749,9 +621,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(notesProvider, (_, _) {
+    ref.listen(notesProvider, (_, next) {
       final owner = ref.read(notesProvider.notifier).owner;
-      if (owner == workspace) return;
+      if (owner == workspace) {
+        if (selected.isNotEmpty) {
+          final available = {
+            for (final note in next)
+              if (!note.isPurged) note.id,
+          };
+          if (!available.containsAll(selected)) {
+            setState(() => selected.retainAll(available));
+          }
+        }
+        return;
+      }
       workspace = owner;
       searchIndex.clear();
       tileLayouts.clear();
@@ -791,6 +674,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final side = constraints.maxWidth > 700 ? 48.0 : 20.0;
+              final titleSize = constraints.maxWidth < 360 ? 28.0 : 32.0;
+              const titleLineHeight = 1.1;
+              final titleHeight =
+                  MediaQuery.textScalerOf(context).scale(titleSize) *
+                  titleLineHeight;
               final inset =
                   side +
                   math.max(0.0, (constraints.maxWidth - side * 2 - 1160) / 2);
@@ -811,32 +699,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               Row(
                                 crossAxisAlignment: CrossAxisAlignment.center,
                                 children: [
-                                  if (section != 'Notes')
-                                    IconButton(
-                                      tooltip: 'Back to notes',
-                                      onPressed: () => _showFolder('Notes'),
-                                      icon: const Icon(
-                                        Icons.arrow_back_rounded,
-                                      ),
-                                    ),
                                   Expanded(
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
                                       children: [
-                                        Text(
-                                          section == 'Notes'
-                                              ? 'My notes'
-                                              : section == 'Locked'
-                                              ? 'Locked notes'
-                                              : section,
-                                          style: TextStyle(
-                                            fontSize: constraints.maxWidth < 360
-                                                ? 28
-                                                : 32,
-                                            height: 1.1,
-                                            fontWeight: FontWeight.w600,
-                                            letterSpacing: -.8,
+                                        SizedBox(
+                                          height: titleHeight,
+                                          child: FittedBox(
+                                            alignment:
+                                                AlignmentDirectional.topStart,
+                                            fit: BoxFit.scaleDown,
+                                            child: Text(
+                                              section == 'Notes'
+                                                  ? 'My notes'
+                                                  : section == 'Locked'
+                                                  ? 'Locked notes'
+                                                  : section,
+                                              maxLines: 1,
+                                              style: TextStyle(
+                                                fontSize: titleSize,
+                                                height: titleLineHeight,
+                                                fontWeight: FontWeight.w600,
+                                                letterSpacing: -.8,
+                                              ),
+                                            ),
                                           ),
                                         ),
                                         Wrap(
@@ -858,17 +745,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       ],
                                     ),
                                   ),
-                                  IconButton.outlined(
-                                    tooltip: 'Library tools',
-                                    onPressed:
-                                        selected.isEmpty &&
-                                            !selectionBusy &&
-                                            !editorOpen
-                                        ? _showLibrary
-                                        : null,
-                                    icon: const Icon(Icons.folder_open_rounded),
-                                  ),
-                                  const SizedBox(width: 6),
+                                  if (section != 'Notes') ...[
+                                    IconButton(
+                                      tooltip: 'Back to notes',
+                                      onPressed: () => _showFolder('Notes'),
+                                      icon: const Icon(
+                                        Icons.arrow_back_rounded,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                  ],
                                   IconButton.filledTonal(
                                     tooltip: 'Settings and account',
                                     onPressed: _settings,
@@ -914,18 +800,45 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                       horizontal: 18,
                                       vertical: 16,
                                     ),
-                                    suffixIcon: query.isEmpty
-                                        ? null
-                                        : IconButton(
-                                            tooltip: 'Clear search',
-                                            icon: const Icon(
-                                              Icons.close,
-                                              size: 20,
+                                    suffixIcon: Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        end: 4,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          if (query.isNotEmpty)
+                                            IconButton(
+                                              tooltip: 'Clear search',
+                                              icon: const Icon(
+                                                Icons.close_rounded,
+                                                size: 20,
+                                              ),
+                                              onPressed: selectionBusy
+                                                  ? null
+                                                  : _clearSearch,
                                             ),
-                                            onPressed: selectionBusy
-                                                ? null
-                                                : _clearSearch,
+                                          SizedBox(
+                                            height: 22,
+                                            child: VerticalDivider(
+                                              width: 1,
+                                              thickness: 1,
+                                              color: scheme.outlineVariant,
+                                            ),
                                           ),
+                                          const SizedBox(width: 4),
+                                          LibraryMenuButton(
+                                            activeFolder: section,
+                                            canUseTemplates: _canCreate,
+                                            enabled:
+                                                selected.isEmpty &&
+                                                !selectionBusy &&
+                                                !editorOpen,
+                                            onSelected: _openLibraryItem,
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -1104,22 +1017,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     padding: const EdgeInsets.only(top: 12, bottom: 10),
     child: Text(title, style: Theme.of(context).textTheme.titleSmall),
   );
-  Widget _grid(List<Note> notes, {bool packGaps = false}) => LazyBentoGrid(
-    notes: notes,
-    packGaps: packGaps,
-    cache: tileLayouts,
-    layoutToken: parsedQuery,
-    excerpt: (id) => searchHits[id]?.excerpt,
-    cardBuilder: (context, note, index) => NoteCard(
-      note: note,
-      searchQuery: parsedQuery.isEmpty ? null : parsedQuery,
-      searchHit: searchHits[note.id],
-      selected: selected.contains(note.id),
-      selectionMode: selected.isNotEmpty,
-      onTap: () => _open(note),
-      onLongPress: () => _select(note),
-    ),
-  );
+  Widget _grid(List<Note> notes, {bool packGaps = false}) {
+    final inTrash = section == 'Trash';
+    final now = inTrash ? ref.watch(trashClockProvider) : null;
+    final retention = inTrash ? ref.watch(trashRetentionProvider) : 0;
+    return LazyBentoGrid(
+      notes: notes,
+      packGaps: packGaps,
+      cache: tileLayouts,
+      layoutToken: parsedQuery,
+      excerpt: (id) => searchHits[id]?.excerpt,
+      cardBuilder: (context, note, index) => NoteCard(
+        note: note,
+        searchQuery: parsedQuery.isEmpty ? null : parsedQuery,
+        searchHit: searchHits[note.id],
+        selected: selected.contains(note.id),
+        selectionMode: selected.isNotEmpty,
+        trashDaysLeft: now == null
+            ? null
+            : note.trashDaysRemaining(now, retention),
+        onTap: () => _open(note),
+        onLongPress: () => _select(note),
+      ),
+    );
+  }
+
   Widget _empty() => Padding(
     padding: const EdgeInsets.symmetric(vertical: 64),
     child: Center(
@@ -1166,7 +1088,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : section == 'Locked'
                 ? 'Select notes on Home and tap the lock to protect them.'
                 : section == 'Trash'
-                ? 'Deleted notes stay here for 30 days.'
+                ? 'Deleted notes stay here for ${ref.watch(trashRetentionProvider)} days.'
                 : 'Long-press a note to archive it.',
             style: TextStyle(
               fontSize: 12,

@@ -195,21 +195,14 @@ class _TemplatesSheetState extends ConsumerState<TemplatesSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          NexaSheetHeader(
+          LibraryManagementHeader(
             title: 'Templates',
             subtitle: 'Saved on this device for this account.',
+            icon: Icons.dashboard_customize_outlined,
             closeLabel: 'Close templates',
-            onClose: () => Navigator.pop(context),
+            searchHint: 'Find a template',
+            onSearch: (v) => setState(() => query = v.trim().toLowerCase()),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            onChanged: (v) => setState(() => query = v),
-            decoration: NexaUi.fieldDecoration(
-              context,
-              hintText: 'Find a template',
-            ),
-          ),
-          const SizedBox(height: 12),
           Expanded(
             child: ref
                 .watch(templatesProvider(owner))
@@ -224,50 +217,30 @@ class _TemplatesSheetState extends ConsumerState<TemplatesSheet> {
                   ),
                   data: (items) {
                     final visible = items
-                        .where(
-                          (t) => t.name.toLowerCase().contains(
-                            query.toLowerCase(),
-                          ),
-                        )
+                        .where((t) => t.name.toLowerCase().contains(query))
                         .toList();
                     if (visible.isEmpty) {
-                      return const Center(
+                      return Center(
                         child: Text(
-                          'Save a note or block as a template to reuse it here.',
+                          items.isEmpty
+                              ? 'Save a note or block as a template to reuse it here.'
+                              : 'No matching templates',
+                          textAlign: TextAlign.center,
                         ),
                       );
                     }
-                    return ListView.builder(
+                    return LibraryItemsGrid(
                       itemCount: visible.length,
                       itemBuilder: (_, i) {
                         final item = visible[i];
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(
-                            Icons.dashboard_customize_outlined,
-                          ),
-                          title: Text(item.name),
-                          subtitle: Text(
-                            '${item.blocks.length} ${item.blocks.length == 1 ? 'block' : 'blocks'}',
-                          ),
-                          onTap: busy
-                              ? null
-                              : () => Navigator.pop(context, item),
-                          trailing: PopupMenuButton<String>(
-                            enabled: !busy,
-                            tooltip: 'Template options',
-                            onSelected: (action) => change(item, action),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: 'rename',
-                                child: Text('Rename'),
-                              ),
-                              PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Delete'),
-                              ),
-                            ],
-                          ),
+                        final count = item.blocks.length;
+                        return LibraryItemTile(
+                          title: item.name,
+                          subtitle: '$count ${count == 1 ? 'block' : 'blocks'}',
+                          enabled: !busy,
+                          optionsLabel: 'Template options',
+                          onTap: () => Navigator.pop(context, item),
+                          onAction: (action) => change(item, action),
                         );
                       },
                     );

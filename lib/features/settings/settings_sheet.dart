@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
-import '../../../app/visuals.dart';
-import '../../../app/theme.dart';
+import '../../app/visuals.dart';
+import '../../app/theme.dart';
 import '../notes/presentation/library_sheet_frame.dart';
 import '../help/presentation/help_center.dart';
 import '../help/presentation/support_sheet.dart';
@@ -13,6 +13,7 @@ import '../security/application/vault_manager.dart';
 import '../security/presentation/master_lock.dart';
 import 'account_controller.dart';
 import '../notes/application/sync_engine.dart' show SyncPhase;
+import '../notes/application/notes_controller.dart';
 
 enum SettingsSection {
   account('Account'),
@@ -40,6 +41,51 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
   String query = '';
   late SettingsSection section = widget.initialSection;
   bool get searching => query.trim().isNotEmpty;
+  bool savingTrashRetention = false;
+
+  Future<void> _setTrashRetention(int? days) async {
+    final previous = ref.read(trashRetentionProvider);
+    if (days == null || days == previous || savingTrashRetention) return;
+    setState(() => savingTrashRetention = true);
+    try {
+      if (days < previous) {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const Text('Shorten Trash retention?'),
+            content: Text(
+              'Notes already in Trash for $days days or more may be permanently deleted, including on synced devices.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text('Use $days days'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || confirmed != true) return;
+      }
+      await ref.read(trashRetentionProvider.notifier).set(days);
+      if (mounted && days < previous) {
+        await ref.read(notesProvider.notifier).purgeExpired();
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Could not update Trash retention. Try again.'),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => savingTrashRetention = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -239,6 +285,31 @@ class _SettingsSheetState extends ConsumerState<SettingsSheet> {
               onTap: () => showMasterLockSettings(
                 context,
                 ref.read(vaultManagerProvider),
+              ),
+            ),
+          ),
+        ),
+      if (shows(
+        SettingsSection.preferences,
+        'Trash retention permanently delete deleted notes days cleanup 7 14 30 90',
+      ))
+        group(
+          'Trash',
+          Icons.delete_outline_rounded,
+          NexaPanel(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              title: const Text('Permanently delete after'),
+              subtitle: const Text('Applies to notes in Trash'),
+              trailing: DropdownButton<int>(
+                key: const ValueKey('trash-retention'),
+                value: ref.watch(trashRetentionProvider),
+                underline: const SizedBox.shrink(),
+                items: [
+                  for (final days in trashRetentionOptions)
+                    DropdownMenuItem(value: days, child: Text('$days days')),
+                ],
+                onChanged: savingTrashRetention ? null : _setTrashRetention,
               ),
             ),
           ),

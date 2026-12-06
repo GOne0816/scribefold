@@ -27,6 +27,8 @@ class CalculationFrame extends StatelessWidget {
       color: scheme.primary,
       fontWeight: FontWeight.w500,
     );
+    const resultInsets = EdgeInsets.symmetric(horizontal: 4, vertical: 6);
+    const resultGap = 4.0;
     double width(String text, TextStyle style) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: style),
@@ -79,16 +81,15 @@ class CalculationFrame extends StatelessWidget {
                   ? 0.0
                   : width(result, resultStyle) +
                         width('=', expressionStyle) +
-                        56;
+                        resultGap +
+                        resultInsets.horizontal +
+                        2;
               final inline =
                   result != null &&
                   !expression.contains('\n') &&
                   width(expression, expressionStyle) + resultWidth + 16 <=
                       constraints.maxWidth;
               final footerWidth = inline ? resultWidth : constraints.maxWidth;
-              final textTop =
-                  ((44 - MediaQuery.textScalerOf(context).scale(16) * 1.4) / 2)
-                      .clamp(0.0, 22.0);
               return Wrap(
                 spacing: 8,
                 crossAxisAlignment: WrapCrossAlignment.center,
@@ -106,32 +107,30 @@ class CalculationFrame extends StatelessWidget {
                     SizedBox(
                       width: footerWidth,
                       child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Padding(
-                            padding: EdgeInsets.only(top: textTop),
-                            child: Text(
-                              '=',
-                              style: expressionStyle.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
+                          Text(
+                            '=',
+                            style: expressionStyle.copyWith(
+                              color: scheme.onSurfaceVariant,
                             ),
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: resultGap),
                           Expanded(
-                            child: Padding(
-                              padding: EdgeInsets.only(top: textTop),
-                              child: Text(
-                                result,
-                                key: const ValueKey('calculation-result'),
-                                style: resultStyle,
+                            child: TextFieldTapRegion(
+                              child: BlockCopyButton(
+                                label: 'Copy result',
+                                value: result,
+                                quiet: true,
+                                showValueIcon: false,
+                                dimValueOnCopy: true,
+                                valueInsets: resultInsets,
+                                valueLabel: Text(
+                                  result,
+                                  key: const ValueKey('calculation-result'),
+                                  style: resultStyle,
+                                ),
                               ),
                             ),
-                          ),
-                          BlockCopyButton(
-                            label: 'Copy result',
-                            value: result,
-                            compact: true,
                           ),
                         ],
                       ),

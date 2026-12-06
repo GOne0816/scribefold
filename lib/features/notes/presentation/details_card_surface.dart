@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
 
-/// Opaque gradient and three static strokes, with no images, blur, shadows,
-/// shader masks or background animation. The note's existing accent supplies color.
+import '../../../app/theme.dart';
+
+/// The note palette supplies one stable card finish in reading and editing.
 class DetailsCardSurface extends StatelessWidget {
   final Widget child;
-  const DetailsCardSurface({super.key, required this.child});
+  final bool cardFace;
+  const DetailsCardSurface({
+    super.key,
+    required this.child,
+    this.cardFace = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -12,41 +18,106 @@ class DetailsCardSurface extends StatelessWidget {
     final dark = colors.brightness == Brightness.dark;
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.lerp(colors.surface, colors.primary, dark ? .18 : .13)!,
-            Color.lerp(colors.surface, colors.primary, dark ? .07 : .04)!,
-          ],
+        gradient: cardFace
+            ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(
+                    colors.surfaceContainer,
+                    colors.primary,
+                    dark ? .24 : .16,
+                  )!,
+                  Color.lerp(colors.surfaceContainerLow, colors.primary, .07)!,
+                  Color.lerp(colors.surfaceContainer, colors.primary, .14)!,
+                ],
+                stops: [.0, .64, 1],
+              )
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color.lerp(
+                    colors.surfaceContainerLow,
+                    colors.primary,
+                    dark ? .17 : .12,
+                  )!,
+                  Color.lerp(colors.surfaceContainerLow, colors.primary, .045)!,
+                ],
+              ),
+        border: Border.all(
+          color: colors.primary.withValues(alpha: cardFace ? .35 : .28),
         ),
-        border: Border.all(color: colors.primary.withValues(alpha: .28)),
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(noteCardCornerRadius),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(noteCardCornerRadius),
         child: Stack(
           children: [
-            Positioned(
-              top: 0,
-              right: 0,
-              child: IgnorePointer(
-                child: ExcludeSemantics(
-                  child: CustomPaint(
-                    size: const Size(112, 72),
-                    painter: _CardContours(
-                      colors.primary.withValues(alpha: .16),
+            if (cardFace)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: CustomPaint(painter: _CardSheen(colors.primary)),
+                  ),
+                ),
+              )
+            else
+              Positioned(
+                top: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: CustomPaint(
+                      size: const Size(112, 72),
+                      painter: _CardContours(
+                        colors.primary.withValues(alpha: .16),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
             Material(type: MaterialType.transparency, child: child),
           ],
         ),
       ),
     );
   }
+}
+
+class _CardSheen extends CustomPainter {
+  const _CardSheen(this.color);
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final plane = Path()
+      ..moveTo(w * .70, 0)
+      ..lineTo(w, 0)
+      ..lineTo(w, h * .58)
+      ..lineTo(w * .43, h)
+      ..close();
+    final sheen = LinearGradient(
+      begin: Alignment.topRight,
+      end: Alignment.bottomLeft,
+      colors: [color.withValues(alpha: .12), color.withValues(alpha: 0)],
+    );
+    canvas.drawPath(
+      plane,
+      Paint()..shader = sheen.createShader(Offset.zero & size),
+    );
+    canvas.drawLine(
+      Offset(w * .70, 0),
+      Offset(w * .43, h),
+      Paint()
+        ..color = color.withValues(alpha: .12)
+        ..strokeWidth = .7,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_CardSheen oldDelegate) => color != oldDelegate.color;
 }
 
 class _CardContours extends CustomPainter {

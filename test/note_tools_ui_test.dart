@@ -156,7 +156,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('3200'), findsOneWidget);
-      await tester.tap(find.byTooltip('Copy result'));
+      expect(
+        find.descendant(
+          of: find.byType(CalculationFrame),
+          matching: find.byIcon(Icons.content_copy_rounded),
+        ),
+        findsNothing,
+      );
+      await tester.tap(find.text('3200'));
       await tester.pump();
       expect(copied, ['3200']);
       calc.controller.replaceText(
@@ -229,9 +236,11 @@ void main() {
         tester.getSize(find.byType(CalculationFrame)).height,
         greaterThan(compactHeight),
       );
-      await tester.tap(find.byTooltip('Copy result'));
+      await tester.tap(find.text('12345678901234567891'));
       await tester.pump();
       expect(copied, ['12345678901234567891']);
+      expect(input.focusNode.hasFocus, true);
+      expect(input.controller.selection.extentOffset, expression.length + 1);
       input.controller.replaceText(
         1,
         expression.length,
@@ -241,6 +250,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Cannot divide by zero.'), findsOneWidget);
       expect(find.byTooltip('Copy result'), findsNothing);
+      await tester.tap(find.text('Cannot divide by zero.'));
+      expect(copied, ['12345678901234567891']);
       expect(input.config.editorKey!.currentState, same(liveEditor));
       input.controller.replaceText(
         1,
@@ -553,13 +564,17 @@ void main() {
       );
       await launch(tester);
       await library(tester, 'Manage labels');
-      await tester.tap(find.byTooltip('Rename Old'));
+      await tester.tap(find.byTooltip('Label options for Old'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField).last, 'New');
       await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
       await tester.pumpAndSettle();
       expect(notes.notes.every((n) => n.labels.contains('New')), true);
-      await tester.tap(find.byTooltip('Delete New'));
+      await tester.tap(find.byTooltip('Label options for New'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
       await tester.pumpAndSettle();
@@ -646,7 +661,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(tester.getRect(input).bottom, lessThanOrEqualTo(360));
-      expect(find.byTooltip('Rename Work'), findsOneWidget);
+      expect(find.byTooltip('Label options for Work'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );
@@ -751,7 +766,20 @@ void main() {
           Note(blocks: [NoteBlock.text('Weekly plan')]),
           'Weekly plan',
         );
-        await store.updateTemplates('guest', (items) => items.add(template));
+        await store.updateTemplates(
+          'guest',
+          (items) => items.addAll([
+            template,
+            NoteTemplate.capture(
+              Note(blocks: [NoteBlock.text('Reading log')]),
+              'Reading log',
+            ),
+            NoteTemplate.capture(
+              Note(blocks: [NoteBlock.text('Project checklist')]),
+              'Project checklist',
+            ),
+          ]),
+        );
         final note = Note(
           title: 'Quick calculations',
           labels: ['Work'],
@@ -771,7 +799,23 @@ void main() {
         expect(tester.takeException(), isNull);
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
+        await notes.put(
+          note.copyWith(labels: ['Work', 'Ideas', 'Long-term planning']),
+          markEdited: false,
+        );
+        await tester.pumpAndSettle();
+        Rect item(String title) =>
+            tester.getRect(find.widgetWithText(ListTile, title));
+        void expectGrid(String first, String second, String third) {
+          final left = item(first), right = item(second), next = item(third);
+          expect(left.top, right.top);
+          expect(left.right, lessThan(right.left));
+          expect(next.left, left.left);
+          expect(next.top, greaterThan(left.bottom));
+        }
+
         await library(tester, 'Templates');
+        expectGrid('Weekly plan', 'Reading log', 'Project checklist');
         await expectLater(
           find.byKey(const ValueKey('tools-capture')),
           matchesGoldenFile('goldens/templates-${mode.name}.png'),
@@ -779,10 +823,23 @@ void main() {
         await tester.tap(find.byTooltip('Close templates'));
         await tester.pumpAndSettle();
         await library(tester, 'Manage labels');
+        expectGrid('Ideas', 'Long-term planning', 'Work');
+        final search = find.byWidgetPredicate(
+          (widget) =>
+              widget is TextField &&
+              widget.decoration?.hintText == 'Find a label',
+        );
         await expectLater(
           find.byKey(const ValueKey('tools-capture')),
           matchesGoldenFile('goldens/manage-labels-${mode.name}.png'),
         );
+        await tester.enterText(search, 'planning');
+        await tester.pumpAndSettle();
+        expect(
+          find.widgetWithText(ListTile, 'Long-term planning'),
+          findsOneWidget,
+        );
+        expect(find.widgetWithText(ListTile, 'Ideas'), findsNothing);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },

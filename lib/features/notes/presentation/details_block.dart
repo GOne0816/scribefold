@@ -4,7 +4,9 @@ import '../domain/document_find.dart';
 import '../domain/note.dart';
 import '../domain/note_details.dart';
 import '../../../app/motion.dart';
+import '../../../app/theme.dart';
 import 'details_card_surface.dart';
+import 'details_card_face.dart';
 import 'details_value_row.dart';
 import 'block_drag_listener.dart';
 import 'document_find_highlights.dart';
@@ -36,8 +38,9 @@ class DetailsBlock extends StatefulWidget {
 
 class _DetailsBlockState extends State<DetailsBlock> {
   late bool editing, expanded;
+  NoteDetails? editStructure;
+  final headerKey = GlobalKey();
   bool restoredFold = false;
-  int filledRows = 0;
   final groupFocus = FocusNode(debugLabel: 'details-block');
   TextEditingController? _name;
   FocusNode? _nameFocus;
@@ -68,7 +71,6 @@ class _DetailsBlockState extends State<DetailsBlock> {
     if (identical(next, _lastData)) return;
     data = next;
     _lastData = next;
-    filledRows = next.rows.where((row) => !row.isEmpty).length;
   }
 
   NoteDetails? _lastData;
@@ -80,6 +82,7 @@ class _DetailsBlockState extends State<DetailsBlock> {
     _readData(widget.block.details!);
     editing = editable && (data.isEmpty || widget.autofocus);
     expanded = editing;
+    if (editing) editStructure = data;
     if (widget.autofocus) focusRow = data.rows.first.id;
   }
 
@@ -115,13 +118,16 @@ class _DetailsBlockState extends State<DetailsBlock> {
     syncingName = false;
     if (widget.collapseToken != oldWidget.collapseToken) {
       editing = false;
+      editStructure = null;
       focusRow = null;
       _nameFocus?.unfocus();
     } else if (widget.autofocus &&
         !oldWidget.autofocus &&
         editable &&
+        data.isEmpty &&
         !groupFocus.hasFocus) {
       editing = true;
+      editStructure = data;
       expanded = true;
       focusRow = data.rows.first.id;
       focusRequest++;
@@ -134,6 +140,38 @@ class _DetailsBlockState extends State<DetailsBlock> {
     _nameFocus?.dispose();
     groupFocus.dispose();
     super.dispose();
+  }
+
+  static const _templates = {
+    'ATM / debit card': [
+      'Cardholder name',
+      'Card number',
+      'Expiry date',
+      'CVV',
+    ],
+    'Credit card': ['Cardholder name', 'Card number', 'Expiry date', 'CVV'],
+    'PAN card': ['Name', 'PAN number', 'Date of birth'],
+    'Aadhaar card': ['Name', 'Aadhaar number', 'Date of birth'],
+    'Bank account': [
+      'Account holder',
+      'Bank name',
+      'Account number',
+      'IFSC / routing code',
+    ],
+  };
+
+  void _applyTemplate(String name) {
+    if (!data.isEmpty) return;
+    final next = NoteDetails(
+      name: name,
+      rows: [for (final label in _templates[name]!) DetailEntry(label: label)],
+    );
+    setState(() {
+      editStructure = next;
+      focusRow = next.rows.first.id;
+      focusRequest++;
+    });
+    _change(next);
   }
 
   void _add() {
@@ -164,6 +202,66 @@ class _DetailsBlockState extends State<DetailsBlock> {
     _rememberFold();
   }
 
+  Future<void> _showCardActions() async {
+    final header = headerKey.currentContext?.findRenderObject();
+    final overlay = Overlay.of(context).context.findRenderObject();
+    if (header is! RenderBox || overlay is! RenderBox) return;
+    final origin = header.localToGlobal(Offset.zero, ancestor: overlay);
+    final colors = Theme.of(context).colorScheme;
+    final bottom = origin.dy + header.size.height + 3;
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final leading = origin.dx;
+    final trailing = overlay.size.width - origin.dx - header.size.width;
+    final edit = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromLTRB(
+        rtl ? leading : leading + header.size.width,
+        bottom,
+        rtl ? trailing + header.size.width : trailing,
+        overlay.size.height - bottom,
+      ),
+      color: colors.surfaceContainerHigh,
+      elevation: 4,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(noteCardCornerRadius),
+        side: BorderSide(color: colors.outlineVariant),
+      ),
+      menuPadding: const EdgeInsets.all(4),
+      constraints: const BoxConstraints(minWidth: 152, maxWidth: 220),
+      items: [
+        PopupMenuItem(
+          value: true,
+          height: 44,
+          child: Row(
+            children: [
+              Icon(Icons.edit_outlined, size: 17, color: colors.primary),
+              const SizedBox(width: 10),
+              const Flexible(child: Text('Edit details')),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (!mounted || edit != true || !editable || !expanded || editing) return;
+    setState(() {
+      editStructure = data;
+      editing = true;
+      focusRow = null;
+    });
+  }
+
+  void _finishEditing() {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      editing = false;
+      editStructure = null;
+      expanded = true;
+      focusRow = null;
+    });
+    _rememberFold();
+  }
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -176,128 +274,126 @@ class _DetailsBlockState extends State<DetailsBlock> {
     final revealMatch =
         matched?.blockId == widget.block.id && matched?.cellId != null;
     final open = edit || expanded || revealMatch;
-    final header = InkWell(
-      excludeFromSemantics: true,
-      onTap: !edit && !finding ? _toggle : null,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 8, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: _nameField(colors, edit),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                Icon(
-                  Icons.credit_card_rounded,
-                  size: 22,
-                  color: colors.primary,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    '$filledRows ${filledRows == 1 ? 'field' : 'fields'}',
-                    style: TextStyle(
-                      fontFamily: 'Roboto',
-                      fontSize: 12,
-                      height: 1.3,
-                      color: colors.onSurfaceVariant,
+    final face = DetailsCardFace.fromDetails(
+      widget.block.id,
+      data,
+      structure: edit ? editStructure : null,
+      editField: edit ? _entry : null,
+      matchedRow: revealMatch ? matched?.cellId : null,
+    );
+    final canToggle = !edit && !finding;
+    final canShowActions = canToggle && open && editable;
+    final title = Container(
+      key: headerKey,
+      constraints: const BoxConstraints(minHeight: 48),
+      alignment: AlignmentDirectional.centerStart,
+      padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 12, 8),
+      child: _nameField(colors, edit),
+    );
+    final header = Row(
+      children: [
+        Expanded(
+          child: canToggle
+              ? Semantics(
+                  key: ValueKey('details-toggle-${widget.block.id}'),
+                  button: true,
+                  expanded: open,
+                  onTap: _toggle,
+                  onLongPress: canShowActions ? _showCardActions : null,
+                  child: Tooltip(
+                    message: open ? 'Collapse details' : 'Expand details',
+                    triggerMode: TooltipTriggerMode.manual,
+                    excludeFromSemantics: true,
+                    child: GestureDetector(
+                      excludeFromSemantics: true,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _toggle,
+                      onLongPress: canShowActions ? _showCardActions : null,
+                      onSecondaryTap: canShowActions ? _showCardActions : null,
+                      child: title,
                     ),
                   ),
-                ),
-                if (edit)
-                  TextFieldTapRegion(
-                    child: IconButton(
-                      tooltip: 'Add detail',
-                      onPressed: data.rows.length < NoteDetails.maxRows
-                          ? _add
-                          : null,
-                      icon: const Icon(Icons.add_rounded, size: 20),
-                    ),
-                  ),
-                if (editable)
-                  TextFieldTapRegion(
-                    child: IconButton(
-                      tooltip: edit ? 'Done editing details' : 'Edit details',
-                      onPressed: () {
-                        if (edit) FocusManager.instance.primaryFocus?.unfocus();
-                        setState(() {
-                          editing = !edit;
-                          expanded = true;
-                          focusRequest++;
-                          focusRow = edit ? null : data.rows.first.id;
-                        });
-                        _rememberFold();
-                      },
-                      icon: Icon(
-                        edit ? Icons.check_rounded : Icons.edit_outlined,
-                        size: 18,
-                      ),
-                    ),
-                  ),
-                if (!edit)
-                  Semantics(
-                    expanded: open,
-                    child: IconButton(
-                      key: ValueKey('details-toggle-${widget.block.id}'),
-                      tooltip: open ? 'Collapse details' : 'Expand details',
-                      onPressed: finding ? null : _toggle,
-                      icon: Icon(
-                        open
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        size: 24,
-                      ),
-                    ),
-                  ),
+                )
+              : title,
+        ),
+        if (edit && data.isEmpty)
+          TextFieldTapRegion(
+            child: PopupMenuButton<String>(
+              tooltip: 'Choose a Details template',
+              icon: const Icon(Icons.dashboard_customize_outlined, size: 19),
+              onSelected: _applyTemplate,
+              itemBuilder: (_) => [
+                for (final template in _templates.keys)
+                  PopupMenuItem(value: template, child: Text(template)),
               ],
             ),
+          ),
+        if (edit) ...[
+          TextFieldTapRegion(
+            child: IconButton(
+              tooltip: 'Add detail',
+              onPressed: data.rows.length < NoteDetails.maxRows ? _add : null,
+              icon: const Icon(Icons.add_rounded, size: 20),
+            ),
+          ),
+          TextFieldTapRegion(
+            child: Tooltip(
+              message: 'Done editing details',
+              child: TextButton(
+                onPressed: _finishEditing,
+                child: const Text('Done'),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+    final body = open
+        ? Padding(
+            key: const ValueKey('details-open'),
+            padding: const EdgeInsets.fromLTRB(12, 1, 12, 10),
+            child: face ?? (edit ? _editingFields(colors) : _readingFields()),
+          )
+        : const SizedBox(
+            key: ValueKey('details-folded'),
+            width: double.infinity,
+          );
+    final content = Align(
+      alignment: AlignmentDirectional.topStart,
+      child: DetailsCardSurface(
+        key: ValueKey('block-surface-${widget.block.id}'),
+        cardFace: face != null,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            if (edit || finding || MediaQuery.disableAnimationsOf(context))
+              body
+            else
+              AnimatedSwitcher(
+                duration: NexaMotion.quick,
+                switchInCurve: NexaMotion.curve,
+                switchOutCurve: Curves.easeInCubic,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.topCenter,
+                  children: [
+                    for (final child in previous)
+                      IgnorePointer(child: ExcludeSemantics(child: child)),
+                    ?current,
+                  ],
+                ),
+                transitionBuilder: (child, animation) => SizeTransition(
+                  sizeFactor: animation,
+                  alignment: Alignment.topCenter,
+                  child: child,
+                ),
+                child: body,
+              ),
           ],
         ),
       ),
     );
-    final card = DetailsCardSurface(
-      key: ValueKey('block-surface-${widget.block.id}'),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          header,
-          // Remove the body entirely when folded; don't use Offstage or
-          // maintainState/opacity to retain hidden fields and copy controls.
-          if (open)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Divider(
-                    height: 1,
-                    endIndent: 8,
-                    color: colors.primary.withValues(alpha: .18),
-                  ),
-                  for (var i = 0; i < data.rows.length; i++) ...[
-                    if (i > 0)
-                      Divider(
-                        height: 1,
-                        endIndent: 8,
-                        color: colors.outlineVariant.withValues(alpha: .3),
-                      ),
-                    _entry(data.rows[i], i, edit),
-                  ],
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-    // Only reading folds animate height; typing and Find get their final
-    // geometry immediately for stable caret and match-reveal calculations.
-    final content = edit || finding
-        ? card
-        : NexaAnimatedSize(alignment: Alignment.topCenter, child: card);
     return Focus(
       focusNode: groupFocus,
       canRequestFocus: false,
@@ -356,7 +452,7 @@ class _DetailsBlockState extends State<DetailsBlock> {
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,
-          contentPadding: EdgeInsets.symmetric(vertical: 10),
+          contentPadding: EdgeInsets.zero,
         ),
         onChanged: (value) => _change(data.copyWith(name: value)),
         onTapOutside: (_) => nameFocus.unfocus(),
@@ -368,27 +464,71 @@ class _DetailsBlockState extends State<DetailsBlock> {
     );
   }
 
-  Widget _entry(DetailEntry row, int index, bool edit) {
-    if (!edit) {
-      return DetailsValueRow(
-        key: ValueKey('detail-read-${row.id}'),
-        blockId: widget.block.id,
-        row: row,
+  Widget _readingFields() => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide =
+          constraints.maxWidth >= 264 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 20;
+      const gap = 8.0;
+      final rows = data.rows.where((r) => !r.isEmpty);
+      final shortLabel = RegExp(
+        r'^(expiry|expir(?:y|ation) date|cvv|cvc|valid thru|date of birth)$',
+        caseSensitive: false,
       );
-    }
-    final nextId = index + 1 < data.rows.length
-        ? data.rows[index + 1].id
-        : null;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        children: [
+          for (final row in rows)
+            SizedBox(
+              width:
+                  wide &&
+                      shortLabel.hasMatch(row.label.trim()) &&
+                      row.value.length <= 20 &&
+                      !row.value.contains('\n')
+                  ? (constraints.maxWidth - gap) / 2
+                  : constraints.maxWidth,
+              child: DetailsValueRow(
+                key: ValueKey('detail-read-${row.id}'),
+                blockId: widget.block.id,
+                row: row,
+              ),
+            ),
+        ],
+      );
+    },
+  );
+
+  Widget _editingFields(ColorScheme colors) => Column(
+    children: [
+      for (var i = 0; i < data.rows.length; i++) ...[
+        Divider(height: 1, color: colors.outlineVariant.withValues(alpha: .45)),
+        _entry(
+          data.rows[i],
+          DetailValueStyle.standard,
+          data.rows.elementAtOrNull(i + 1)?.id,
+        ),
+      ],
+    ],
+  );
+
+  Widget _entry(DetailEntry row, DetailValueStyle style, String? nextId) {
     return _DetailRow(
       key: ValueKey('detail-row-${row.id}'),
       blockId: widget.block.id,
       row: row,
-      editing: edit,
+      style: style,
+      editing: true,
       autofocus: focusRow == row.id,
       focusRequest: focusRequest,
       onChanged: (value) => _change(data.replace(value)),
       onFieldFocus: widget.onFieldFocus,
-      onRemove: data.rows.length > 1 ? () => _remove(row.id) : null,
+      onRemove:
+          data.rows.length > 1 &&
+              (style == DetailValueStyle.standard ||
+                  style == DetailValueStyle.cardExtra)
+          ? () => _remove(row.id)
+          : null,
       onNext: nextId != null
           ? () => setState(() {
               focusRow = nextId;
@@ -404,6 +544,7 @@ class _DetailsBlockState extends State<DetailsBlock> {
 class _DetailRow extends StatefulWidget {
   final String blockId;
   final DetailEntry row;
+  final DetailValueStyle style;
   final bool editing, autofocus;
   final int focusRequest;
   final ValueChanged<DetailEntry> onChanged;
@@ -413,6 +554,7 @@ class _DetailRow extends StatefulWidget {
     super.key,
     required this.blockId,
     required this.row,
+    required this.style,
     required this.editing,
     required this.autofocus,
     required this.focusRequest,
@@ -502,16 +644,29 @@ class _DetailRowState extends State<_DetailRow> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     final row = widget.row;
+    final card = widget.style != DetailValueStyle.standard;
+    final hero = widget.style == DetailValueStyle.identifier;
     final labelStyle = TextStyle(
       fontFamily: 'Roboto',
-      fontSize: 12,
+      fontSize: card ? 10 : 12,
+      letterSpacing: card ? .7 : null,
       height: 1.25,
       color: colors.onSurfaceVariant,
     );
     final valueStyle = TextStyle(
-      fontFamily: 'Roboto',
-      fontSize: 15,
+      fontFamily: hero
+          ? 'JetBrainsMono'
+          : card
+          ? 'SpaceGrotesk'
+          : 'Roboto',
+      fontSize: hero
+          ? 20
+          : card
+          ? 13
+          : 15,
       height: 1.35,
+      letterSpacing: hero ? .25 : (card ? .1 : null),
+      fontWeight: card ? FontWeight.w500 : null,
       color: colors.onSurface,
     );
     Widget field(int i) => TextField(
@@ -552,27 +707,33 @@ class _DetailRowState extends State<_DetailRow> {
       },
     );
 
+    final remove = widget.onRemove;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
-      child: Row(
+      padding: card
+          ? const EdgeInsets.symmetric(horizontal: 5, vertical: 2)
+          : const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [field(0), field(1)],
+          if (remove == null)
+            field(0)
+          else
+            Row(
+              children: [
+                Expanded(child: field(0)),
+                TextFieldTapRegion(
+                  child: IconButton(
+                    tooltip: row.label.isEmpty
+                        ? 'Remove detail'
+                        : 'Remove ${row.label}',
+                    onPressed: remove,
+                    icon: const Icon(Icons.close_rounded, size: 16),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ],
             ),
-          ),
-          detailsCopyButton(row),
-          if (widget.editing)
-            TextFieldTapRegion(
-              child: IconButton(
-                tooltip: row.label.isEmpty
-                    ? 'Remove detail'
-                    : 'Remove ${row.label}',
-                onPressed: widget.onRemove,
-                icon: const Icon(Icons.remove_circle_outline_rounded, size: 18),
-              ),
-            ),
+          field(1),
         ],
       ),
     );

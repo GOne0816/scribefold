@@ -43,6 +43,7 @@ import '../../help/presentation/help_center.dart';
 import '../../help/domain/help_guides.dart';
 import 'templates_sheet.dart';
 import '../application/block_clipboard.dart';
+import 'block_copy_button.dart';
 import 'block_drag_feedback.dart';
 import 'note_labels_sheet.dart';
 import 'table_block.dart';
@@ -1650,6 +1651,18 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         PopupMenuButton<String>(
           tooltip: 'Note options',
           icon: const Icon(Icons.more_horiz_rounded, size: 20),
+          position: PopupMenuPosition.under,
+          offset: const Offset(0, 4),
+          constraints: const BoxConstraints(minWidth: 208, maxWidth: 272),
+          clipBehavior: Clip.antiAlias,
+          menuPadding: const EdgeInsets.all(6),
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(noteCardCornerRadius),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
           onSelected: (value) {
             if (value == 'help') {
               showHelpCenter(
@@ -1661,6 +1674,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               );
             } else if (value == 'template') {
               saveNoteTemplate(context, ref, note);
+            } else if (value == 'today-title') {
+              _useTodayAsTitle(context);
             } else if (value == 'find') {
               _openFind();
             } else if (value == 'lock') {
@@ -1677,77 +1692,73 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               _labels();
             }
           },
-          itemBuilder: (_) => [
-            if (vaultSession == null)
-              const PopupMenuItem(
-                value: 'template',
-                child: ListTile(
-                  leading: Icon(Icons.dashboard_customize_outlined),
-                  title: Text('Save as template'),
-                  contentPadding: EdgeInsets.zero,
+          itemBuilder: (menuContext) {
+            final colors = Theme.of(menuContext).colorScheme;
+            PopupMenuItem<String> item(
+              String value,
+              String label,
+              IconData icon, {
+              Color? emphasis,
+            }) => PopupMenuItem(
+              value: value,
+              height: 44,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 18,
+                    color: emphasis ?? colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 11),
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: const TextStyle(fontSize: 14, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            );
+
+            return [
+              item(
+                'find',
+                'Find in note',
+                Icons.search_rounded,
+                emphasis: colors.primary,
+              ),
+              item('history', 'Version history', Icons.history_rounded),
+              item('labels', 'Edit labels', Icons.label_outline_rounded),
+              if (note.title.trim().isEmpty)
+                item('today-title', 'Use today as title', Icons.today_outlined),
+              if (vaultSession == null)
+                item(
+                  'template',
+                  'Save as template',
+                  Icons.dashboard_customize_outlined,
                 ),
-              ),
-            PopupMenuItem(
-              value: vaultSession == null ? 'lock' : 'lock-now',
-              child: ListTile(
-                leading: const Icon(Icons.lock_outline_rounded),
-                title: Text(
-                  vaultSession == null ? 'Lock & encrypt' : 'Lock now',
+              const PopupMenuDivider(height: 10),
+              if (vaultSession == null)
+                item('lock', 'Lock & encrypt', Icons.lock_outline_rounded)
+              else ...[
+                item('lock-now', 'Lock now', Icons.lock_outline_rounded),
+                item(
+                  'access',
+                  'Master PIN & fingerprint',
+                  Icons.fingerprint_rounded,
                 ),
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            if (vaultSession != null)
-              const PopupMenuItem(
-                value: 'access',
-                child: ListTile(
-                  leading: Icon(Icons.fingerprint_rounded),
-                  title: Text('Master PIN & fingerprint'),
-                  contentPadding: EdgeInsets.zero,
+                item(
+                  'remove-lock',
+                  'Remove lock',
+                  Icons.lock_open_rounded,
+                  emphasis: colors.error,
                 ),
-              ),
-            if (vaultSession != null)
-              const PopupMenuItem(
-                value: 'remove-lock',
-                child: ListTile(
-                  leading: Icon(Icons.lock_open_rounded),
-                  title: Text('Remove lock'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ),
-            const PopupMenuItem(
-              value: 'find',
-              child: ListTile(
-                leading: Icon(Icons.search_rounded),
-                title: Text('Find in note'),
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            PopupMenuItem(
-              value: 'history',
-              child: ListTile(
-                leading: Icon(Icons.history_rounded),
-                title: Text('Version history'),
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            PopupMenuItem(
-              value: 'labels',
-              child: ListTile(
-                leading: Icon(Icons.label_outline_rounded),
-                title: Text('Edit labels'),
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            const PopupMenuItem(
-              value: 'help',
-              child: ListTile(
-                leading: Icon(Icons.help_outline_rounded),
-                title: Text('Help with this note'),
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-          ],
+              ],
+              const PopupMenuDivider(height: 10),
+              item('help', 'Help with this note', Icons.help_outline_rounded),
+            ];
+          },
         ),
       ],
     );
@@ -2822,6 +2833,15 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     if (!identical(blocks, note.blocks)) _edit(note.copyWith(blocks: blocks));
   }
 
+  void _useTodayAsTitle(BuildContext context) {
+    if (title.text.trim().isNotEmpty) return;
+    final date = MaterialLocalizations.of(context).formatFullDate(clock.now());
+    title.value = TextEditingValue(
+      text: date,
+      selection: TextSelection.collapsed(offset: date.length),
+    );
+  }
+
   String _timestamp(BuildContext context, int milliseconds) {
     final date = DateTime.fromMillisecondsSinceEpoch(milliseconds);
     final l = MaterialLocalizations.of(context);
@@ -2857,7 +2877,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (copy) {
-        _copyBlock(id);
+        _copyBlock(id, copyPlainText: true);
       } else {
         _removeBlock(id, focusAfter: false);
         FocusManager.instance.primaryFocus?.unfocus();
@@ -2867,7 +2887,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     });
   }
 
-  Future<void> _copyBlock(String id) async {
+  Future<void> _copyBlock(String id, {bool copyPlainText = false}) async {
     final at = note.blocks.indexWhere((b) => b.id == id);
     if (at < 0 || ref.read(notesProvider.notifier).owner != workspace) return;
     final blocks = note.blocks.sublist(at, subtreeEnd(note.blocks, at));
@@ -2890,8 +2910,6 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         return;
       }
       ref.read(blockClipboardProvider.notifier).copy(workspace, blocks);
-      blockNotice = 'Block copied';
-      _showBlockNotice();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -2900,7 +2918,33 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
           ),
         );
       }
+      return;
     }
+    final text = copyPlainText
+        ? blocks
+              .where(
+                (block) => !const {
+                  BlockKind.details,
+                  BlockKind.login,
+                  BlockKind.image,
+                  BlockKind.divider,
+                }.contains(block.kind),
+              )
+              .map((block) => block.copyText)
+              .where((value) => value.trim().isNotEmpty)
+              .join('\n')
+        : '';
+    var notice = 'Block copied';
+    if (text.isNotEmpty) {
+      try {
+        await NoteClipboard.copy(text, sensitive: vaultSession != null);
+      } catch (_) {
+        notice = 'Block copied in Scribefold';
+      }
+    }
+    if (!mounted || ref.read(notesProvider.notifier).owner != workspace) return;
+    blockNotice = notice;
+    _showBlockNotice();
   }
 
   Future<void> _pickImage(String id) async {

@@ -277,6 +277,8 @@ class Note {
       : title.trim().isEmpty
       ? 'Untitled note'
       : title;
+  bool get hasCardTitle =>
+      isLocked || isDeleted || isArchived || title.trim().isNotEmpty;
   int get taskCount =>
       isLocked ? 0 : blocks.where((b) => b.kind == BlockKind.checklist).length;
   int get completedTasks => isLocked
@@ -285,11 +287,25 @@ class Note {
   bool matches(String query) =>
       SearchQuery(query)
           .matches(isLocked ? [displayTitle] : [title, preview, ...labels]);
-  bool expiredAt(int now) =>
-      isDeleted &&
-      !isPurged &&
-      deletedAt != null &&
-      now - deletedAt! >= const Duration(days: 30).inMilliseconds;
+  int? trashExpiryAt(int retentionDays) {
+    final deleted = deletedAt;
+    if (!isDeleted || isPurged || deleted == null) return null;
+    return deleted + Duration(days: retentionDays).inMilliseconds;
+  }
+
+  int? trashDaysRemaining(int now, int retentionDays) {
+    final expiry = trashExpiryAt(retentionDays);
+    if (expiry == null) return null;
+    final remaining = expiry - now;
+    const day = Duration.millisecondsPerDay;
+    return remaining <= 0 ? 0 : (remaining + day - 1) ~/ day;
+  }
+
+  bool expiredAt(int now, {int retentionDays = 30}) {
+    final expiry = trashExpiryAt(retentionDays);
+    return expiry != null && now >= expiry;
+  }
+
   Note copyWith({
     String? title,
     SealedNote? sealed,

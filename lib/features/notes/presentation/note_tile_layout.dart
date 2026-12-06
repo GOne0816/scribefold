@@ -5,10 +5,12 @@ import 'package:flutter/material.dart';
 import '../domain/note.dart';
 import '../domain/calculation.dart';
 import 'block_list_layout.dart';
+import 'structured_block_frame.dart';
 
 /// Measures the same visible text as the card, so Auto responds to content,
 /// available width and accessibility text size instead of fixed row heights.
 class NoteTileLayout {
+  static const previewBlockLimit = 5;
   static const unlockIconExtent = 32.0;
   static const unlockGap = 6.0;
   static const unlockTextStyle = TextStyle(
@@ -16,6 +18,23 @@ class NoteTileLayout {
     fontSize: 13,
     height: 1.3,
     fontWeight: FontWeight.w500,
+  );
+
+  static bool isCompact(Note note) =>
+      !note.hasCardTitle && note.tileSize == TileSize.auto;
+
+  static const detailsPreviewPadding = EdgeInsets.symmetric(
+    horizontal: 8,
+    vertical: 6,
+  );
+  static const detailsPreviewMaxWidth = 208.0;
+  static const detailsPreviewIcon = 15.0;
+  static const detailsPreviewGap = 7.0;
+  static const detailsPreviewStyle = TextStyle(
+    fontFamily: 'SpaceGrotesk',
+    fontSize: 13,
+    height: 1.3,
+    fontWeight: FontWeight.w600,
   );
 
   final int span;
@@ -47,25 +66,32 @@ class NoteTileLayout {
       return height;
     }
 
-    final automatic = note.tileSize == TileSize.auto;
-    final wide = automatic
-        ? (!note.isLocked &&
-              searchExcerpt == null &&
-              _needsWideTile(note.blocks))
-        : note.tileSize == TileSize.wide || note.tileSize == TileSize.large;
+    // Use the same blocks for Auto width and preview height.
+    final visibleBlocks = note.isLocked || searchExcerpt != null
+        ? <NoteBlock>[]
+        : note.blocks.take(previewBlockLimit).toList();
+    final compact = isCompact(note);
+    final wide = switch (note.tileSize) {
+      TileSize.auto => columns > 1 && _needsWideTile(visibleBlocks),
+      TileSize.wide || TileSize.large => true,
+      _ => false,
+    };
     final span = wide && columns > 1 ? 2 : 1;
     final textWidth = cellWidth * span + 12 * (span - 1) - 32;
-    final title = textHeight(
-      note.displayTitle,
-      const TextStyle(
-        fontFamily: 'SpaceGrotesk',
-        fontSize: 17,
-        height: 1.25,
-        fontWeight: FontWeight.w600,
-      ),
-      textWidth - 11 - (note.isPinned ? 20 : 0),
-      4,
-    );
+    final title = note.hasCardTitle
+        ? textHeight(
+            note.displayTitle,
+            const TextStyle(
+              fontFamily: 'SpaceGrotesk',
+              fontSize: 17,
+              height: 1.25,
+              fontWeight: FontWeight.w600,
+            ),
+            textWidth - 11 - (note.isPinned ? 20 : 0),
+            4,
+          )
+        : 0.0;
+    final titleGap = title == 0 ? 0.0 : 10.0;
     double preview = note.isLocked
         ? unlockIconExtent +
               unlockGap +
@@ -81,10 +107,6 @@ class NoteTileLayout {
           ) +
           4;
     }
-    // Only rich block previews need list geometry.
-    final visibleBlocks = note.isLocked || searchExcerpt != null
-        ? <NoteBlock>[]
-        : note.blocks.take(5).toList();
     final listLayout = BlockListLayout.forWidth(
       visibleBlocks,
       textWidth,
@@ -110,41 +132,62 @@ class NoteTileLayout {
         continue;
       }
       if (block.kind == BlockKind.details) {
-        final rows = block.details!.rows.where((r) => !r.isEmpty).take(3);
-        if (block.details!.name.trim().isNotEmpty) {
-          preview +=
+        final available = math.min(
+          detailsPreviewMaxWidth,
+          textWidth - listLayout.indents[entry.key],
+        );
+        preview +=
+            math.max(
+              detailsPreviewIcon,
               textHeight(
-                block.details!.name,
-                const TextStyle(
-                  fontFamily: 'SpaceGrotesk',
-                  fontSize: 13,
-                  height: 1.3,
-                  fontWeight: FontWeight.w600,
-                ),
-                textWidth - listLayout.indents[entry.key],
+                block.details!.displayName,
+                detailsPreviewStyle,
+                available -
+                    detailsPreviewPadding.horizontal -
+                    detailsPreviewIcon -
+                    detailsPreviewGap,
                 2,
-              ) +
-              4;
-        }
-        preview += rows.isEmpty
-            ? (block.details!.isEmpty ? scaler.scale(18) : 0)
-            : rows.fold<double>(
-                0,
-                (h, r) =>
-                    h +
+              ),
+            ) +
+            detailsPreviewPadding.vertical +
+            6;
+        continue;
+      }
+      final quote = block.kind == BlockKind.quote;
+      if (quote || block.kind == BlockKind.callout) {
+        final available =
+            textWidth -
+            listLayout.indents[entry.key] -
+            QuoteCalloutFrame.previewPadding.horizontal;
+        final labelWidth =
+            available -
+            QuoteCalloutFrame.previewIconSize -
+            QuoteCalloutFrame.previewGap;
+        final body = textHeight(
+          block.text,
+          TextStyle(
+            fontFamily: 'Roboto',
+            fontSize: 13,
+            height: 1.4,
+            fontStyle: quote ? FontStyle.italic : FontStyle.normal,
+          ),
+          quote ? labelWidth : available,
+          QuoteCalloutFrame.previewMaxLines,
+        );
+        final height = quote
+            ? math.max(QuoteCalloutFrame.previewIconSize + 1, body)
+            : math.max(
+                    QuoteCalloutFrame.previewIconSize,
                     textHeight(
-                      r.label.isEmpty ? r.value : '${r.label}: ${r.value}',
-                      const TextStyle(
-                        fontFamily: 'Roboto',
-                        fontSize: 12,
-                        height: 1.4,
-                      ),
-                      textWidth - listLayout.indents[entry.key],
+                      QuoteCalloutFrame.calloutLabel,
+                      QuoteCalloutFrame.calloutPreviewLabelStyle,
+                      labelWidth,
                       2,
-                    ) +
-                    6,
-              );
-        preview += 6;
+                    ),
+                  ) +
+                  QuoteCalloutFrame.calloutBodyGap +
+                  body;
+        preview += height + QuoteCalloutFrame.previewPadding.vertical + 6;
         continue;
       }
       if (block.kind == BlockKind.table) {
@@ -167,13 +210,10 @@ class NoteTileLayout {
             BlockKind.checklist,
             BlockKind.bullet,
             BlockKind.numbered,
-            BlockKind.callout,
           ].contains(block.kind)
           ? (block.kind == BlockKind.checklist
                 ? BlockListLayout.checkboxGutter(13, scaler)
-                : BlockListLayout.isList(block.kind)
-                ? listLayout.gutter
-                : 18)
+                : listLayout.gutter)
           : 0;
       preview +=
           textHeight(
@@ -192,24 +232,17 @@ class NoteTileLayout {
               ? BlockListLayout.checkboxSpacing(13, scaler) * 2
               : 4);
     }
-    final hasTasks = note.taskCount > 0;
-    final measured =
-        32 +
+    final fixedHeight =
+        (compact ? 20 : 32) +
         title +
-        10 +
-        preview +
-        12 +
-        math.max(28, scaler.scale(16)) +
-        (hasTasks ? 22 : 0);
-    final minimum =
-        32 +
-        title +
-        10 +
-        (note.isLocked ? preview + 12 : scaler.scale(20)) +
-        math.max(28, scaler.scale(16)) +
-        (hasTasks ? 22 : 0);
+        titleGap +
+        (compact ? 6 : 12) +
+        math.max(compact ? 18 : 28, scaler.scale(16)) +
+        (note.taskCount > 0 ? 22 : 0);
+    final measured = fixedHeight + preview;
+    final minimum = fixedHeight + (note.isLocked ? preview : scaler.scale(20));
     final requested = switch (note.tileSize) {
-      TileSize.auto => measured.clamp(158, 340),
+      TileSize.auto => measured.clamp(compact ? 84 : 158, 340),
       TileSize.small => 185.0,
       // Wide changes the span; its height still follows the visible content.
       TileSize.wide => measured.clamp(144, 220),
@@ -224,11 +257,21 @@ class NoteTileLayout {
     var length = -1;
     for (final block in blocks) {
       if (block.kind == BlockKind.divider) continue;
-      final text = block.text;
+      final text = switch (block.kind) {
+        BlockKind.details => block.details!.displayName,
+        BlockKind.calculation => Calculation.preview(block.text),
+        BlockKind.table =>
+          block.table!.rows
+              .take(3)
+              .expand((row) => row)
+              .map((cell) => cell.text)
+              .join(' '),
+        _ => block.text,
+      };
       length += text.length + 1;
       if (length > 600 ||
           (block.kind == BlockKind.code &&
-              text.split('\n').any((line) => line.length > 32))) {
+              text.split('\n').take(3).any((line) => line.length > 32))) {
         return true;
       }
     }

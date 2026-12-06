@@ -63,72 +63,49 @@ class _ManageLabelsSheetState extends ConsumerState<ManageLabelsSheet> {
       closeWorkspaceSheet(context);
       return const SizedBox.shrink();
     }
+    final counts = <String, int>{};
+    for (final note in notes.where((n) => !n.isLocked && !n.isPurged)) {
+      for (final label in note.labels.toSet()) {
+        counts.update(label, (count) => count + 1, ifAbsent: () => 1);
+      }
+    }
     final labels =
-        notes
-            .where((n) => !n.isLocked && !n.isPurged)
-            .expand((n) => n.labels)
-            .toSet()
-            .where((l) => l.toLowerCase().contains(query.toLowerCase()))
+        counts.keys
+            .where((label) => label.toLowerCase().contains(query))
             .toList()
           ..sort();
     return LibrarySheetFrame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          NexaSheetHeader(
+          LibraryManagementHeader(
             title: 'Manage labels',
             subtitle: 'Changes include Archive and Trash.',
+            icon: Icons.label_outline_rounded,
             closeLabel: 'Close label manager',
-            onClose: () => Navigator.pop(context),
+            searchHint: 'Find a label',
+            onSearch: (v) => setState(() => query = v.trim().toLowerCase()),
           ),
-          const SizedBox(height: 12),
-          TextField(
-            onChanged: (v) => setState(() => query = v),
-            decoration: NexaUi.fieldDecoration(
-              context,
-              hintText: 'Find a label',
-            ),
-          ),
-          const SizedBox(height: 8),
           Expanded(
             child: labels.isEmpty
-                ? const Center(
+                ? Center(
                     child: Text(
-                      'No matching labels. Add labels to notes first.',
+                      counts.isEmpty ? 'No labels yet' : 'No matching labels',
                     ),
                   )
-                : ListView.builder(
+                : LibraryItemsGrid(
                     itemCount: labels.length,
-                    itemBuilder: (_, i) => ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.label_outline_rounded),
-                      title: Text(labels[i]),
-                      subtitle: Text(
-                        '${notes.where((n) => !n.isPurged && n.labels.contains(labels[i])).length} notes',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Rename ${labels[i]}',
-                            onPressed: busy
-                                ? null
-                                : () => change(labels[i], false),
-                            icon: const Icon(Icons.edit_outlined, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: 'Delete ${labels[i]}',
-                            onPressed: busy
-                                ? null
-                                : () => change(labels[i], true),
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 20,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    itemBuilder: (_, i) {
+                      final label = labels[i];
+                      final count = counts[label]!;
+                      return LibraryItemTile(
+                        title: label,
+                        subtitle: '$count ${count == 1 ? 'note' : 'notes'}',
+                        enabled: !busy,
+                        optionsLabel: 'Label options for $label',
+                        onAction: (action) => change(label, action == 'delete'),
+                      );
+                    },
                   ),
           ),
         ],

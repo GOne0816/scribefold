@@ -14,6 +14,7 @@ import 'note_tile_layout.dart';
 import 'inline_presentation.dart';
 import 'nexa_rich_text.dart';
 import 'table_block.dart';
+import 'structured_block_frame.dart';
 import '../../images/presentation/note_image_view.dart';
 
 class NoteCard extends StatelessWidget {
@@ -21,6 +22,7 @@ class NoteCard extends StatelessWidget {
   final SearchQuery? searchQuery;
   final NoteSearchHit? searchHit;
   final bool selected, selectionMode;
+  final int? trashDaysLeft;
   final VoidCallback onTap, onLongPress;
   const NoteCard({
     super.key,
@@ -31,15 +33,39 @@ class NoteCard extends StatelessWidget {
     this.searchHit,
     this.selected = false,
     this.selectionMode = false,
+    this.trashDaysLeft,
   });
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final ink = scheme.onSurface;
-    final accent = noteAccentOf(
-      note.color == 'violet' ? appAccentOf(context) : note.color,
+    final accent = noteAccentOf(note.color);
+    final corners = BorderRadius.circular(noteCardCornerRadius);
+    final compact = NoteTileLayout.isCompact(note);
+    final paper = notePaperTheme(
+      note.color,
+      brightness: scheme.brightness,
+      amoled: isAmoledTheme(context),
+      appAccent: appAccentOf(context),
     );
-    final corners = BorderRadius.circular(14);
+    final trailing = selectionMode
+        ? Icon(
+            selected
+                ? Icons.check_circle_rounded
+                : Icons.radio_button_unchecked_rounded,
+            size: 18,
+            color: ink,
+          )
+        : note.isPinned
+        ? Icon(Icons.push_pin_rounded, size: 14, color: ink)
+        : null;
+    final days = trashDaysLeft;
+    final date = switch (days) {
+      null => _date(context, note.updatedAt),
+      0 => 'Deleting soon',
+      1 => '1 day left',
+      _ => '$days days left',
+    };
     final taskCount = note.taskCount;
     final border = selected ? scheme.primary : scheme.outlineVariant;
     final marker = scheme.brightness == Brightness.dark
@@ -62,84 +88,77 @@ class NoteCard extends StatelessWidget {
           onTap: onTap,
           onLongPress: onLongPress,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: compact ? 10 : 16,
+            ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            left: 0,
-                            top: 3,
-                            bottom: 3,
-                            width: 3,
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                color: marker,
-                                borderRadius: BorderRadius.circular(2),
+                if (note.hasCardTitle) ...[
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Stack(
+                          children: [
+                            Positioned(
+                              left: 0,
+                              top: 3,
+                              bottom: 3,
+                              width: 3,
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: marker,
+                                  borderRadius: BorderRadius.circular(2),
+                                ),
                               ),
                             ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.only(left: 11),
-                            child: searchQuery == null
-                                ? Text(
-                                    note.displayTitle,
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 17,
-                                      height: 1.25,
-                                      letterSpacing: -.3,
-                                      color: ink,
+                            Padding(
+                              padding: const EdgeInsets.only(left: 11),
+                              child: searchQuery == null
+                                  ? Text(
+                                      note.displayTitle,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 17,
+                                        height: 1.25,
+                                        letterSpacing: -.3,
+                                        color: ink,
+                                      ),
+                                    )
+                                  : SearchHighlight(
+                                      key: ValueKey('search-title-${note.id}'),
+                                      text: note.displayTitle,
+                                      query: searchQuery!,
+                                      maxLines: 4,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.w600,
+                                        fontSize: 17,
+                                        height: 1.25,
+                                        letterSpacing: -.3,
+                                        color: ink,
+                                      ),
                                     ),
-                                  )
-                                : SearchHighlight(
-                                    key: ValueKey('search-title-${note.id}'),
-                                    text: note.displayTitle,
-                                    query: searchQuery!,
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 17,
-                                      height: 1.25,
-                                      letterSpacing: -.3,
-                                      color: ink,
-                                    ),
-                                  ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (selectionMode)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Icon(
-                          selected
-                              ? Icons.check_circle_rounded
-                              : Icons.radio_button_unchecked_rounded,
-                          size: 18,
-                          color: ink,
-                        ),
-                      )
-                    else if (note.isPinned)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6, top: 2),
-                        child: Icon(
-                          Icons.push_pin_rounded,
-                          size: 14,
-                          color: ink,
+                            ),
+                          ],
                         ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
+                      if (trailing != null)
+                        Padding(
+                          padding: EdgeInsets.only(
+                            left: 6,
+                            top: selectionMode ? 0 : 2,
+                          ),
+                          child: trailing,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                ],
                 Expanded(
                   child: note.isLocked
                       ? Center(
@@ -172,61 +191,72 @@ class NoteCard extends StatelessWidget {
                             ],
                           ),
                         )
-                      : ClipRect(
-                          child: LayoutBuilder(
-                            builder: (context, viewport) => OverflowBox(
-                              alignment: Alignment.topLeft,
-                              minHeight: 0,
-                              maxHeight: double.infinity,
-                              child: searchHit != null
-                                  ? SearchHighlight(
-                                      key: ValueKey(
-                                        'search-excerpt-${note.id}',
-                                      ),
-                                      text: searchHit!.excerpt,
-                                      query: searchQuery!,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        height: 1.4,
-                                        color: ink.withValues(alpha: .85),
-                                        fontFamily: 'Roboto',
-                                      ),
-                                    )
-                                  : Builder(
-                                      builder: (context) {
-                                        final layout = BlockListLayout.measure(
-                                          context,
-                                          note.blocks.take(5).toList(),
-                                          viewport.maxWidth,
+                      : Theme(
+                          data: paper,
+                          child: ClipRect(
+                            child: LayoutBuilder(
+                              builder: (context, viewport) => OverflowBox(
+                                alignment: Alignment.topLeft,
+                                minHeight: 0,
+                                maxHeight: double.infinity,
+                                child: searchHit != null
+                                    ? SearchHighlight(
+                                        key: ValueKey(
+                                          'search-excerpt-${note.id}',
+                                        ),
+                                        text: searchHit!.excerpt,
+                                        query: searchQuery!,
+                                        style: TextStyle(
                                           fontSize: 13,
-                                        );
-                                        return Column(
-                                          mainAxisSize: MainAxisSize.min,
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            for (
-                                              var index = 0;
-                                              index < note.blocks.length &&
-                                                  index < 5;
-                                              index++
-                                            )
-                                              _preview(
+                                          height: 1.4,
+                                          color: ink.withValues(alpha: .85),
+                                          fontFamily: 'Roboto',
+                                        ),
+                                      )
+                                    : Builder(
+                                        builder: (context) {
+                                          final layout =
+                                              BlockListLayout.measure(
                                                 context,
-                                                index,
-                                                layout,
-                                                (viewport.maxHeight /
-                                                            MediaQuery.textScalerOf(
-                                                              context,
-                                                            ).scale(13) /
-                                                            1.4)
-                                                        .ceil() +
-                                                    1,
-                                              ),
-                                          ],
-                                        );
-                                      },
-                                    ),
+                                                note.blocks
+                                                    .take(
+                                                      NoteTileLayout
+                                                          .previewBlockLimit,
+                                                    )
+                                                    .toList(),
+                                                viewport.maxWidth,
+                                                fontSize: 13,
+                                              );
+                                          return Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              for (
+                                                var index = 0;
+                                                index < note.blocks.length &&
+                                                    index <
+                                                        NoteTileLayout
+                                                            .previewBlockLimit;
+                                                index++
+                                              )
+                                                _preview(
+                                                  context,
+                                                  index,
+                                                  layout,
+                                                  (viewport.maxHeight /
+                                                              MediaQuery.textScalerOf(
+                                                                context,
+                                                              ).scale(13) /
+                                                              1.4)
+                                                          .ceil() +
+                                                      1,
+                                                ),
+                                            ],
+                                          );
+                                        },
+                                      ),
+                              ),
                             ),
                           ),
                         ),
@@ -254,9 +284,14 @@ class NoteCard extends StatelessWidget {
                     ],
                   ),
                 ],
-                const SizedBox(height: 12),
+                SizedBox(height: compact ? 6 : 12),
                 Row(
                   children: [
+                    if (!note.hasCardTitle && trailing != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: trailing,
+                      ),
                     if (!note.isLocked && note.labels.isNotEmpty)
                       Expanded(
                         child: searchQuery == null
@@ -286,9 +321,16 @@ class NoteCard extends StatelessWidget {
                     else
                       const Spacer(),
                     Text(
-                      _date(context, note.updatedAt),
+                      date,
+                      semanticsLabel: days == null
+                          ? null
+                          : days == 0
+                          ? 'Permanent deletion due'
+                          : '$date until permanent deletion',
                       style: TextStyle(
-                        color: ink.withValues(alpha: .7),
+                        color: days == null
+                            ? ink.withValues(alpha: .7)
+                            : scheme.onSurfaceVariant,
                         fontSize: 11,
                       ),
                     ),
@@ -309,6 +351,7 @@ class NoteCard extends StatelessWidget {
     int maxLines,
   ) {
     final b = note.blocks[index];
+    final ink = Theme.of(context).colorScheme.onSurface;
     if (b.kind == BlockKind.calendar) {
       return Padding(
         padding: EdgeInsets.only(left: layout.indents[index], bottom: 6),
@@ -352,45 +395,48 @@ class NoteCard extends StatelessWidget {
       );
     }
     if (b.kind == BlockKind.details) {
-      final colors = Theme.of(context).colorScheme;
+      final accent = Theme.of(context).colorScheme.primary;
       return Padding(
-        padding: EdgeInsets.only(left: layout.indents[index], bottom: 6),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (b.details!.name.trim().isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  b.details!.name,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontFamily: 'SpaceGrotesk',
-                    fontSize: 13,
-                    height: 1.3,
-                    fontWeight: FontWeight.w600,
-                    color: colors.onSurface,
+        padding: EdgeInsetsDirectional.only(
+          start: layout.indents[index],
+          bottom: 6,
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            maxWidth: NoteTileLayout.detailsPreviewMaxWidth,
+          ),
+          child: DecoratedBox(
+            key: ValueKey('details-preview-${b.id}'),
+            decoration: BoxDecoration(
+              border: Border.all(color: accent.withValues(alpha: .25)),
+              color: accent.withValues(alpha: .075),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: NoteTileLayout.detailsPreviewPadding,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.badge_outlined,
+                    color: accent,
+                    size: NoteTileLayout.detailsPreviewIcon,
                   ),
-                ),
-              ),
-            for (final row in b.details!.rows.where((r) => !r.isEmpty).take(3))
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 3),
-                child: Text(
-                  row.label.isEmpty ? row.value : '${row.label}: ${row.value}',
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.4,
-                    color: colors.onSurface,
+                  const SizedBox(width: NoteTileLayout.detailsPreviewGap),
+                  Flexible(
+                    child: Text(
+                      b.details!.displayName,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: NoteTileLayout.detailsPreviewStyle.copyWith(
+                        color: ink,
+                      ),
+                    ),
                   ),
-                ),
+                ],
               ),
-            if (b.details!.isEmpty)
-              Text('Details', style: TextStyle(color: colors.onSurfaceVariant)),
-          ],
+            ),
+          ),
         ),
       );
     }
@@ -443,11 +489,13 @@ class NoteCard extends StatelessWidget {
         ),
       );
     }
-    final ink = Theme.of(context).colorScheme.onSurface;
     if (b.kind == BlockKind.divider) {
       return Divider(color: ink.withValues(alpha: .2));
     }
+    final quote = b.kind == BlockKind.quote;
+    final framed = quote || b.kind == BlockKind.callout;
     final style = TextStyle(
+      fontStyle: quote ? FontStyle.italic : FontStyle.normal,
       fontSize: b.kind == BlockKind.heading1 ? 16 : 13,
       height: 1.4,
       color: ink.withValues(alpha: .85),
@@ -500,6 +548,28 @@ class NoteCard extends StatelessWidget {
         cardPreview: true,
       );
     }).toList();
+    final preview = NexaRichText(
+      text: TextSpan(children: spans),
+      style: style,
+      maxLines: framed && maxLines > QuoteCalloutFrame.previewMaxLines
+          ? QuoteCalloutFrame.previewMaxLines
+          : maxLines,
+      overflow: TextOverflow.ellipsis,
+    );
+    if (framed) {
+      return Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: layout.indents[index],
+          bottom: 6,
+        ),
+        child: QuoteCalloutFrame(
+          key: ValueKey('structured-preview-${b.id}'),
+          quote: quote,
+          compact: true,
+          child: preview,
+        ),
+      );
+    }
     return Container(
       margin: EdgeInsets.only(
         top: b.kind == BlockKind.checklist
@@ -539,19 +609,7 @@ class NoteCard extends StatelessWidget {
               gutter: layout.gutter,
               fontSize: 13,
             ),
-          if (b.kind == BlockKind.callout)
-            Padding(
-              padding: const EdgeInsets.only(top: 3, right: 6),
-              child: Icon(Icons.info_outline_rounded, size: 12, color: ink),
-            ),
-          Expanded(
-            child: NexaRichText(
-              text: TextSpan(children: spans),
-              style: style,
-              maxLines: maxLines,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
+          Expanded(child: preview),
         ],
       ),
     );

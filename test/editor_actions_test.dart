@@ -716,7 +716,7 @@ void main() {
         scale: 1.5,
       );
       expect(find.text('Quote'), findsNothing);
-      expect(find.text('Callout'), findsNothing);
+      expect(find.text('Callout'), findsOneWidget);
       expect(
         tester.getSize(find.byKey(ValueKey('block-frame-${quote.id}'))).height,
         lessThan(66),
@@ -805,6 +805,43 @@ void main() {
   );
 
   testWidgetsAtFixedTime(
+    'left swipe copies visible text and retains a private block copy',
+    (tester) async {
+      final root = NoteBlock.text('First line');
+      await open(
+        tester,
+        Note(
+          title: 'Swipe sample',
+          blocks: [
+            root,
+            NoteBlock.text('Second line', depth: 1),
+            NoteBlock(
+              kind: BlockKind.login,
+              depth: 1,
+              login: const LoginDetails(
+                platform: 'Sample site',
+                account: 'sample',
+                password: 'sample-value',
+              ),
+            ),
+          ],
+        ),
+      );
+      final surface = find.byKey(ValueKey('block-surface-${root.id}'));
+      final gesture = await tester.startGesture(tester.getCenter(surface));
+      await tester.pump(const Duration(milliseconds: 675));
+      await gesture.moveBy(const Offset(-94, 0));
+      await tester.pumpAndSettle();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(copies, ['First line\nSecond line']);
+      expect(sensitiveCopies, isEmpty);
+      expect(container.read(blockClipboardProvider)?.instantiate(0).length, 3);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsAtFixedTime(
     'short left swipe copies subtree and pastes into another note with one Undo',
     (tester) async {
       final root = NoteBlock(
@@ -862,7 +899,7 @@ void main() {
         source.toJson(),
       );
       expect(container.read(blockClipboardProvider), isNotNull);
-      expect(copies, isEmpty);
+      expect(copies, ['Parent\nNested callout']);
       expect(sensitiveCopies, isEmpty);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
@@ -1600,7 +1637,7 @@ void main() {
             expect(content.left - dot.right, closeTo(8, .1));
             expect(dot.center.dy, closeTo(content.top + 11.2 * scale, .5));
           }
-          expect(find.text('Callout'), findsNothing);
+          expect(find.text('Callout'), findsOneWidget);
           await tester.tap(find.byTooltip('Copy callout'));
           await tester.pumpAndSettle();
           expect(sensitiveCopies.last, callout.copyText);

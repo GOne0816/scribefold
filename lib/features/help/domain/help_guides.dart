@@ -120,11 +120,11 @@ const helpGuides = [
     [
       (
         title: 'Name a Details card',
-        body: '+ → Details gives you a card heading and label/value rows. Name cards for a bank, ID or address. A row’s copy icon copies only its value, preserving zeros and spaces.',
+        body: '+ → Details lets you start with a blank card or choose a bank or ID template. Tap a value to copy it, preserving zeros and spaces.',
       ),
       (
         title: 'Keep many cards compact',
-        body: 'Filled cards fold to a compact header. Tap to expand for copying, or use the pencil to edit. Folding never changes your saved values.',
+        body: 'Tap a Details card title to expand or fold it. Hold the expanded title to open Edit details. Tap Done to return to reading.',
       ),
       (
         title: 'Store platform logins',
@@ -202,7 +202,7 @@ const helpGuides = [
       ),
       (
         title: 'Resize, archive, restore',
-        body: 'Hold cards for accent/resize, pin, archive or Trash actions. Auto size adapts to content. Archive keeps notes; Trash allows multi-restore or deletion and expires after 30 days.',
+        body: 'Hold cards for accent/resize, pin, archive or Trash actions. Auto size adapts to content. Archive keeps notes; Trash allows multi-restore or deletion. Set how long deleted notes stay in Trash under Settings → Preferences.',
       ),
     ],
   ),

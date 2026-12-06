@@ -8,6 +8,7 @@ import '../domain/note_template.dart';
 import '../../history/domain/history_ledger.dart';
 import '../../history/domain/note_revision.dart';
 import '../../history/data/version_remote_store.dart';
+import '../../settings/preferences.dart';
 
 final localStoreProvider = Provider<LocalStore>(
   (ref) => throw UnimplementedError(),
@@ -16,6 +17,7 @@ final notesProvider = StateNotifierProvider<NotesController, List<Note>>(
   (ref) => NotesController(
     ref.watch(localStoreProvider),
     onHistoryChanged: () => ref.read(historyEpochProvider.notifier).state++,
+    trashRetentionDays: () => ref.read(trashRetentionProvider),
   ),
 );
 final historyEpochProvider = StateProvider<int>((ref) => 0);
@@ -34,7 +36,9 @@ class NotesController extends StateNotifier<List<Note>> {
   Future<void>? _persistWork;
   String? _lastHistoryPayload;
   int _protectionGeneration = 0, _durableProtectionGeneration = 0;
-  NotesController(this.store, {this.onHistoryChanged}) : super([]);
+  final int Function()? trashRetentionDays;
+  NotesController(this.store, {this.onHistoryChanged, this.trashRetentionDays})
+    : super([]);
   List<Note> get notes => state;
   Future<void> load([String account = 'guest']) async {
     await flush();
@@ -244,13 +248,22 @@ class NotesController extends StateNotifier<List<Note>> {
   Future<void> purgeExpired() async {
     final workspace = owner;
     final now = clock.now().millisecondsSinceEpoch;
-    final expired = state.where((n) => n.expiredAt(now)).toList();
-    for (final note in expired) {
-      if (owner != workspace) return;
+    final trashed = state
+        .where((n) => n.isDeleted && !n.isPurged && n.deletedAt != null)
+        .toList();
+    if (trashed.isEmpty) return;
+    final retention = trashRetentionDays?.call() ?? 30;
+    for (final note in trashed) {
+      if (!note.expiredAt(now, retentionDays: retention)) continue;
+      if (!mounted || owner != workspace) return;
       // A restore/sync may have changed the next note while the previous purge
       // waited for disk. Never purge that restored note from the old snapshot.
       final current = state.where((n) => n.id == note.id).firstOrNull;
-      if (current != null && current.expiredAt(now)) await purge(current);
+      final currentRetention = trashRetentionDays?.call() ?? 30;
+      if (current != null &&
+          current.expiredAt(now, retentionDays: currentRetention)) {
+        await purge(current);
+      }
     }
   }
 

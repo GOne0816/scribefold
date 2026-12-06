@@ -13,9 +13,9 @@ import 'package:scribefold/features/notes/presentation/document_find_highlights.
 import 'package:scribefold/features/notes/domain/note_details.dart';
 import 'package:scribefold/features/notes/presentation/block_copy_button.dart';
 import 'package:scribefold/features/notes/presentation/details_block.dart';
+import 'package:scribefold/features/notes/presentation/details_card_face.dart';
 import 'package:scribefold/features/notes/presentation/details_value_row.dart';
 import 'package:scribefold/features/notes/presentation/details_card_surface.dart';
-import 'package:scribefold/app/motion.dart';
 import 'package:scribefold/features/notes/presentation/document_find_navigation.dart';
 import 'package:scribefold/features/notes/presentation/formatting_toolbar.dart';
 import 'package:scribefold/features/notes/presentation/nexa_rich_text.dart';
@@ -102,10 +102,306 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> editDetails(WidgetTester tester) async {
+    final expanded = find.byTooltip('Collapse details');
+    if (expanded.evaluate().isEmpty) {
+      final expand = find.byTooltip('Expand details').first;
+      await tester.ensureVisible(expand);
+      await tester.tap(expand);
+      await tester.pumpAndSettle();
+    }
+    await tester.ensureVisible(expanded.first);
+    await tester.longPress(expanded.first);
+    await tester.pumpAndSettle();
+    final editAction = find.text('Edit details');
+    final menu = find.ancestor(of: editAction, matching: find.byType(Material));
+    expect(
+      tester
+          .widgetList<Material>(menu)
+          .any(
+            (surface) =>
+                surface.clipBehavior == Clip.antiAlias &&
+                surface.shape is RoundedRectangleBorder,
+          ),
+      isTrue,
+    );
+    await tester.tap(editAction);
+  }
+
   Future<void> undo(WidgetTester tester) async {
     await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
   }
+
+  testWidgetsAtFixedTime(
+    'Details template creates blank card fields and tapping a value copies it',
+    (tester) async {
+      await open(
+        tester,
+        Note(
+          title: 'Sample payment fields',
+          blocks: [NoteBlock(kind: BlockKind.details, details: NoteDetails())],
+        ),
+      );
+      await tester.tap(find.byTooltip('Choose a Details template'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Credit card'));
+      await tester.pumpAndSettle();
+      final card = saved().blocks.single.details!;
+      expect(card.name, 'Credit card');
+      expect(card.rows.map((row) => row.label), [
+        'Cardholder name',
+        'Card number',
+        'Expiry date',
+        'CVV',
+      ]);
+      expect(card.rows.every((row) => row.value.isEmpty), isTrue);
+      final numberInputs = find.descendant(
+        of: find.byKey(ValueKey('detail-row-${card.rows[1].id}')),
+        matching: inputs(),
+      );
+      await tester.enterText(numberInputs.last, '000042');
+      await tester.tap(find.byTooltip('Done editing details'));
+      await tester.pumpAndSettle();
+      final value = find.byKey(
+        ValueKey(
+          findDetailsField(saved().blocks.single.id, card.rows[1].id, true),
+        ),
+      );
+      await tester.tap(value);
+      expect(copied, ['000042']);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.tap(find.byTooltip('Collapse details'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailsValueRow), findsNothing);
+      expect(find.byTooltip('Edit details'), findsNothing);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  test('card faces recognize existing financial and identity field labels', () {
+    DetailsCardFace? face(String label) => DetailsCardFace.fromDetails(
+      'test-card',
+      NoteDetails(
+        name: 'Custom title',
+        rows: [DetailEntry(label: label, value: 'Example')],
+      ),
+    );
+    for (final label in [
+      'Card No.',
+      'Account number',
+      'PAN number',
+      'Aadhaar number',
+    ]) {
+      expect(face(label), isNotNull, reason: label);
+    }
+    expect(face('Reference number'), isNull);
+  });
+
+  testWidgetsAtFixedTime(
+    'Payment card face arranges saved values and copies the unformatted number',
+    (tester) async {
+      final holder = DetailEntry(
+        label: 'Cardholder name',
+        value: 'Sample Person',
+      );
+      final number = DetailEntry(
+        label: 'Card number',
+        value: '0000111122223333',
+      );
+      final expiry = DetailEntry(label: 'Expiry date', value: '06/30');
+      final cvv = DetailEntry(label: 'CVV', value: '000');
+      final issuer = DetailEntry(label: 'Bank name', value: 'Example Bank');
+      final purpose = DetailEntry(label: 'Use', value: 'Everyday expenses');
+      final reference = DetailEntry(label: 'Reference', value: 'Demo only');
+      final block = NoteBlock(
+        kind: BlockKind.details,
+        details: NoteDetails(
+          name: 'Everyday card',
+          rows: [holder, issuer, number, expiry, cvv, purpose, reference],
+        ),
+      );
+      await open(tester, Note(title: 'Sample wallet', blocks: [block]));
+      final surface = find.byType(DetailsCardSurface);
+      final cardWidth = tester.getSize(surface).width;
+      expect(cardWidth, greaterThan(320));
+      expect(find.byType(DetailsValueRow), findsNothing);
+      await tester.tap(find.byTooltip('Expand details'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface).width, cardWidth);
+      Finder value(DetailEntry row) =>
+          find.byKey(ValueKey(findDetailsField(block.id, row.id, true)));
+      expect(
+        find.text('0000 1111 2222 3333', findRichText: true),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(value(number)).dy,
+        lessThan(tester.getTopLeft(value(holder)).dy),
+      );
+      expect(
+        tester.getTopLeft(value(holder)).dy,
+        closeTo(tester.getTopLeft(value(expiry)).dy, 1),
+      );
+      expect(
+        tester.getTopLeft(value(holder)).dx,
+        lessThan(tester.getTopLeft(value(expiry)).dx),
+      );
+      expect(
+        tester.getTopLeft(value(expiry)).dx,
+        lessThan(tester.getTopLeft(value(cvv)).dx),
+      );
+      expect(
+        tester.getTopLeft(value(cvv)).dy,
+        lessThan(tester.getTopLeft(value(purpose)).dy),
+      );
+      expect(
+        tester.getTopLeft(value(purpose)).dy,
+        closeTo(tester.getTopLeft(value(reference)).dy, 1),
+      );
+      expect(
+        tester.getTopLeft(value(purpose)).dx,
+        lessThan(tester.getTopLeft(value(reference)).dx),
+      );
+      final purposeLabel = find.byKey(
+        ValueKey(findDetailsField(block.id, purpose.id, false)),
+      );
+      expect(
+        tester.getTopLeft(purposeLabel).dx,
+        closeTo(tester.getTopLeft(value(purpose)).dx, 1),
+      );
+      expect(
+        tester.getBottomLeft(purposeLabel).dy,
+        lessThan(tester.getTopLeft(value(purpose)).dy),
+      );
+      expect(find.byType(DetailsValueRow), findsNWidgets(7));
+      await expectLater(
+        find.byKey(const ValueKey('details-capture')),
+        matchesGoldenFile('goldens/details-payment-face-dark.png'),
+      );
+      Finder copyOpacity(DetailEntry row) =>
+          find.ancestor(of: value(row), matching: find.byType(AnimatedOpacity));
+      await tester.tap(value(number));
+      expect(copied, ['0000111122223333']);
+      await tester.pump();
+      expect(
+        tester.widget<AnimatedOpacity>(copyOpacity(number)).opacity,
+        lessThan(1),
+      );
+      expect(tester.widget<AnimatedOpacity>(copyOpacity(holder)).opacity, 1);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(tester.widget<AnimatedOpacity>(copyOpacity(number)).opacity, 1);
+      expect(
+        find.descendant(
+          of: find.byType(DetailsCardSurface),
+          matching: find.byIcon(Icons.check_rounded),
+        ),
+        findsNothing,
+      );
+      expect(inputs(), findsNothing);
+      final openHeight = tester.getSize(surface).height;
+      await tester.tap(find.byTooltip('Collapse details'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 80));
+      final foldingHeight = tester.getSize(surface).height;
+      expect(foldingHeight, lessThan(openHeight));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(surface).height, lessThan(foldingHeight));
+      expect(tester.getSize(surface).height, greaterThanOrEqualTo(48));
+      expect(find.byType(DetailsValueRow), findsNothing);
+      expect(tester.widget<DetailsCardSurface>(surface).cardFace, true);
+      expect(find.byTooltip('Edit details'), findsNothing);
+      await editDetails(tester);
+      await tester.pumpAndSettle();
+      expect(tester.widget<DetailsCardSurface>(surface).cardFace, true);
+      expect(tester.getSize(surface).width, cardWidth);
+      expect(tester.testTextInput.isVisible, false);
+      Offset editPosition(DetailEntry row) =>
+          tester.getTopLeft(find.byKey(ValueKey('detail-row-${row.id}')));
+      expect(editPosition(holder).dy, closeTo(editPosition(expiry).dy, 1));
+      expect(editPosition(holder).dx, lessThan(editPosition(expiry).dx));
+      expect(editPosition(purpose).dy, closeTo(editPosition(reference).dy, 1));
+      expect(editPosition(purpose).dx, lessThan(editPosition(reference).dx));
+      expect(find.byTooltip('Remove Card number'), findsNothing);
+      expect(find.byTooltip('Remove Cardholder name'), findsNothing);
+      expect(find.byTooltip('Remove Use'), findsOneWidget);
+      expect(find.byTooltip('Copy Use'), findsNothing);
+      await tester.tap(find.byTooltip('Done editing details'));
+      await tester.pumpAndSettle();
+      expect(inputs(), findsNothing);
+      expect(saved().blocks.single.details!.toJson(), block.details!.toJson());
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      final preview = find.byKey(ValueKey('details-preview-${block.id}'));
+      expect(tester.getSize(preview).width, lessThan(cardWidth));
+      expect(find.text(number.value, findRichText: true), findsNothing);
+      await expectLater(
+        find.byKey(const ValueKey('details-capture')),
+        matchesGoldenFile('goldens/details-home-compact-dark.png'),
+      );
+      expect(tester.takeException(), isNull);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgetsAtFixedTime(
+    'a tinted card shows three extra fields and preserves saved overflow',
+    (tester) async {
+      final extra = DetailEntry(label: 'Reference', value: 'Demo reference');
+      final block = NoteBlock(
+        kind: BlockKind.details,
+        details: NoteDetails(
+          name: 'Sample card',
+          rows: [
+            DetailEntry(label: 'Card number', value: '0000111122223333'),
+            DetailEntry(label: 'Cardholder name', value: 'Sample Person'),
+            DetailEntry(label: 'Expiry date', value: '06/30'),
+            DetailEntry(label: 'CVV', value: '000'),
+            DetailEntry(label: 'Use', value: 'Daily shopping'),
+            DetailEntry(label: 'Nickname', value: 'Daily card'),
+            DetailEntry(label: 'Added', value: 'Nov 2026'),
+            extra,
+          ],
+        ),
+      );
+      await open(
+        tester,
+        Note(title: 'Mint wallet', color: 'mint', blocks: [block]),
+        width: 320,
+        scale: 1.3,
+      );
+      final surface = find.byType(DetailsCardSurface);
+      final primary = Theme.of(tester.element(surface)).colorScheme.primary;
+      final background = find
+          .descendant(of: surface, matching: find.byType(DecoratedBox))
+          .first;
+      final tint =
+          (tester.widget<DecoratedBox>(background).decoration as BoxDecoration)
+                  .border
+              as Border;
+      expect(tint.top.color, primary.withValues(alpha: .35));
+      await tester.tap(find.byTooltip('Expand details'));
+      await tester.pumpAndSettle();
+      expect(find.byType(DetailsValueRow), findsNWidgets(7));
+      expect(find.text('06/30', findRichText: true), findsOneWidget);
+      expect(find.text('000', findRichText: true), findsOneWidget);
+      expect(find.text(extra.value, findRichText: true), findsNothing);
+      await tester.tap(find.text('More fields'));
+      await tester.pumpAndSettle();
+      expect(find.text(extra.value, findRichText: true), findsOneWidget);
+      await tester.tap(find.text('Done'));
+      await tester.pumpAndSettle();
+      await editDetails(tester);
+      await tester.pumpAndSettle();
+      final editingTint =
+          (tester.widget<DecoratedBox>(background).decoration as BoxDecoration)
+                  .border
+              as Border;
+      expect(editingTint, tint);
+      expect(saved().blocks.single.details!.rows.last.value, extra.value);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   void activate(WidgetTester tester) {
     final editor = tester.widget<q.QuillEditor>(
@@ -225,7 +521,7 @@ void main() {
       );
       await undo(tester);
       // Finish the row edit without losing the values when the first row goes.
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       final before = saved().blocks.single.details!.toJson();
       await tester.tap(find.byTooltip('Remove Reference'));
@@ -254,7 +550,9 @@ void main() {
         details: sampleDetails(),
       );
       await open(tester, Note(title: 'Portable rows', blocks: [block]));
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
+      await tester.pumpAndSettle();
+      await tester.tap(inputs().last);
       await tester.pumpAndSettle();
       await tapPill(tester, 'Copy block');
       expect(container.read(blockClipboardProvider), isNotNull);
@@ -321,7 +619,7 @@ void main() {
       );
       await open(tester, Note(title: 'Find a field', blocks: [block]));
       final before = saved().toJson();
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Note options'));
       await tester.pumpAndSettle();
@@ -428,7 +726,8 @@ void main() {
         tester.getSize(find.byType(DetailsCardSurface)).height,
         lessThan(130),
       );
-      expect(find.text('80 fields'), findsOneWidget);
+      expect(find.text('80 fields'), findsNothing);
+      expect(find.byTooltip('Edit details'), findsNothing);
       await tester.tap(find.byTooltip('Expand details'));
       await tester.pumpAndSettle();
       expect(find.byType(DetailsValueRow), findsNWidgets(80));
@@ -484,7 +783,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byTooltip('Expand details'), findsOneWidget);
       expect(find.byType(DetailsValueRow), findsNothing);
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(inputs().last).controller!.text, '00123');
       expect(tester.takeException(), isNull);
@@ -551,7 +850,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 80));
       final animated = find.descendant(
         of: find.byType(DetailsBlock),
-        matching: find.byType(AnimatedSize),
+        matching: find.byType(AnimatedSwitcher),
       );
       expect(animated, findsOneWidget);
       expect(tester.getSize(animated).height, greaterThan(initial));
@@ -567,14 +866,7 @@ void main() {
       expect(
         find.descendant(
           of: find.byType(DetailsBlock),
-          matching: find.byType(NexaAnimatedSize),
-        ),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: find.byType(DetailsBlock),
-          matching: find.byType(AnimatedSize),
+          matching: find.byType(AnimatedSwitcher),
         ),
         findsNothing,
       );
@@ -654,7 +946,7 @@ void main() {
       );
       final note = Note(title: 'Named fields', blocks: [block]);
       await open(tester, note);
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       await tester.enterText(nameInput(), 'Amazon Pay ICICI Credit Card');
       await tester.pumpAndSettle();
@@ -740,7 +1032,7 @@ void main() {
       expect(find.text('1/1'), findsOneWidget);
       await tester.tap(find.byTooltip('Close find'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       await tester.enterText(nameInput(), '');
       await tester.tap(find.byTooltip('Done editing details'));
@@ -824,12 +1116,14 @@ void main() {
           find.byKey(const ValueKey('details-capture')),
           matchesGoldenFile('goldens/details-expanded-${mode.name}.png'),
         );
-        await tester.tap(find.byTooltip('Edit details'));
+        await editDetails(tester);
         await tester.pumpAndSettle();
         await expectLater(
           find.byKey(const ValueKey('details-capture')),
           matchesGoldenFile('goldens/details-fields-${mode.name}.png'),
         );
+        await tester.tap(inputs().last);
+        await tester.pumpAndSettle();
         await tapPill(tester, 'Copy and paste');
         expect(find.byTooltip('Copy block'), findsOneWidget);
         expect(find.byTooltip('Paste block'), findsOneWidget);
@@ -871,8 +1165,7 @@ void main() {
         width: 320,
         scale: 1.5,
       );
-      await tester.ensureVisible(find.byTooltip('Edit details'));
-      await tester.tap(find.byTooltip('Edit details'));
+      await editDetails(tester);
       await tester.pumpAndSettle();
       tester.view.viewInsets = const FakeViewPadding(bottom: 340);
       await tester.pumpAndSettle();

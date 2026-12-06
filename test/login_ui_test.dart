@@ -113,7 +113,9 @@ void main() {
       );
       final closedHeight = tester.getSize(animated).height;
       final before = saved().toJson();
-      await tester.tap(find.byTooltip('Edit login details'));
+      final header = find.byKey(ValueKey('login-toggle-${block.id}'));
+      expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
+      await tester.tap(header);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 80));
       final partialHeight = tester.getSize(animated).height;
@@ -154,7 +156,8 @@ void main() {
       );
       await tester.tap(find.byTooltip('Show password'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Collapse login details'));
+      expect(find.byIcon(Icons.keyboard_arrow_up_rounded), findsNothing);
+      await tester.tap(header);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 70));
       expect(tester.getSize(animated).height, greaterThan(closedHeight));

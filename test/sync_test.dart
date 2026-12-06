@@ -136,6 +136,46 @@ void main() {
     await notes.load('account-a');
     expect(notes.notes.single.title, 'Private to A');
   });
+  test(
+    'Trash expiry uses the current retention and the original deletion date',
+    () async {
+      var retention = 90;
+      final owner = NotesController(
+        LocalStore(dir),
+        trashRetentionDays: () => retention,
+      );
+      await owner.load('retention-test');
+      final now = DateTime.now();
+      final old = Note(
+        title: 'Past the short limit',
+        isDeleted: true,
+        deletedAt: now
+            .subtract(const Duration(days: 15))
+            .millisecondsSinceEpoch,
+      );
+      final recent = Note(
+        title: 'Still recoverable',
+        isDeleted: true,
+        deletedAt: now.subtract(const Duration(days: 3)).millisecondsSinceEpoch,
+      );
+      await owner.put(old);
+      await owner.put(recent);
+      await owner.purgeExpired();
+      expect(owner.notes.every((note) => !note.isPurged), isTrue);
+      retention = 14;
+      await owner.purgeExpired();
+      expect(
+        owner.notes.singleWhere((note) => note.id == old.id).isPurged,
+        isTrue,
+      );
+      expect(
+        owner.notes.singleWhere((note) => note.id == recent.id).isPurged,
+        isFalse,
+      );
+      owner.dispose();
+    },
+  );
+
   test('expiry purges content and tombstone prevents resurrection', () async {
     final old = Note(
       title: 'Secret',

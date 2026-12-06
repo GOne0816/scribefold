@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_quill/flutter_quill.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -12,6 +15,7 @@ import 'app/theme.dart';
 import 'features/security/application/vault_manager.dart';
 import 'features/security/presentation/privacy_guard.dart';
 import 'features/notes/application/notes_controller.dart';
+import 'features/notes/application/trash_expiry.dart';
 import 'features/notes/data/local_store.dart';
 import 'features/notes/presentation/home_screen.dart';
 import 'features/sharing/presentation/share_receiver.dart';
@@ -82,14 +86,39 @@ class AppGate extends ConsumerStatefulWidget {
 }
 
 class _AppGateState extends ConsumerState<AppGate> with WidgetsBindingObserver {
+  Timer? _trashTimer;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    ref.listenManual(nextTrashWakeProvider, (_, next) {
+      _trashTimer?.cancel();
+      if (next == null) return;
+      _trashTimer = Timer(
+        Duration(milliseconds: next - clock.now().millisecondsSinceEpoch),
+        _expireTrash,
+      );
+    }, fireImmediately: true);
+  }
+
+  Future<void> _expireTrash() async {
+    try {
+      await ref.read(notesProvider.notifier).purgeExpired();
+    } catch (_) {
+      // The existing save issue and retry flow handles a failed disk write.
+    } finally {
+      if (mounted) {
+        ref.read(trashClockProvider.notifier).state = clock
+            .now()
+            .millisecondsSinceEpoch;
+      }
+    }
   }
 
   @override
   void dispose() {
+    _trashTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -97,6 +126,9 @@ class _AppGateState extends ConsumerState<AppGate> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      ref.read(trashClockProvider.notifier).state = clock
+          .now()
+          .millisecondsSinceEpoch;
       ref.read(accountProvider.notifier).resumeSync();
     }
   }

@@ -71,12 +71,14 @@ class NexaPanel extends StatelessWidget {
 class NexaSheetHeader extends StatelessWidget {
   final String title, closeLabel, backLabel;
   final String? subtitle;
+  final IconData? leadingIcon;
   final bool enabled;
   final VoidCallback? onClose, onBack;
   const NexaSheetHeader({
     super.key,
     required this.title,
     this.subtitle,
+    this.leadingIcon,
     this.onClose,
     this.onBack,
     this.closeLabel = 'Close',
@@ -95,6 +97,14 @@ class NexaSheetHeader extends StatelessWidget {
               onPressed: enabled ? onBack : null,
               icon: const Icon(Icons.arrow_back_rounded, size: 20),
             ),
+          if (leadingIcon != null) ...[
+            Icon(
+              leadingIcon,
+              size: 22,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            const SizedBox(width: 10),
+          ],
           Expanded(
             child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),

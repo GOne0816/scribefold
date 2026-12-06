@@ -683,7 +683,7 @@ Future<void> main() async {
     },
   );
   testWidgetsAtFixedTime(
-    'quote code and callout have distinct readable surfaces in both themes',
+    'quote beside callout stays distinct and code remains readable in both themes',
     (tester) async {
       final note = Note(
         title: 'Room for every idea',
@@ -695,12 +695,12 @@ Future<void> main() async {
             kind: BlockKind.quote,
           ),
           NoteBlock.text(
-            "final idea = 'Keep it simple';\nprint(idea);",
-            kind: BlockKind.code,
-          ),
-          NoteBlock.text(
             'Keep the detail that makes the idea useful. The rest can wait.',
             kind: BlockKind.callout,
+          ),
+          NoteBlock.text(
+            "final idea = 'Keep it simple';\nprint(idea);",
+            kind: BlockKind.code,
           ),
           NoteBlock.text('Then keep writing.'),
         ],
@@ -722,11 +722,37 @@ Future<void> main() async {
         final code =
             tester
                     .widget<Container>(
-                      find.byKey(ValueKey('block-frame-${note.blocks[2].id}')),
+                      find.byKey(ValueKey('block-frame-${note.blocks[3].id}')),
                     )
                     .decoration
                 as BoxDecoration;
-        final ink = editors[2].config.customStyles!.paragraph!.style.color!;
+        final callout = find.byKey(
+          ValueKey('block-frame-${note.blocks[2].id}'),
+        );
+        expect(
+          find.descendant(of: callout, matching: find.text('Callout')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: callout, matching: find.byType(ColoredBox)),
+          findsNothing,
+        );
+        final calloutSurface =
+            tester
+                    .widget<DecoratedBox>(
+                      find
+                          .descendant(
+                            of: callout,
+                            matching: find.byType(DecoratedBox),
+                          )
+                          .first,
+                    )
+                    .decoration
+                as BoxDecoration;
+        expect(calloutSurface.color!.a, inExclusiveRange(0, .15));
+        expect(calloutSurface.borderRadius, BorderRadius.circular(8));
+        expect(code.borderRadius, calloutSurface.borderRadius);
+        final ink = editors[3].config.customStyles!.paragraph!.style.color!;
         final a = ink.computeLuminance(), b = code.color!.computeLuminance();
         expect(
           (a > b ? (a + .05) / (b + .05) : (b + .05) / (a + .05)),
@@ -805,6 +831,118 @@ Future<void> main() async {
         2,
       );
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'untitled Home card opens from its preview and keeps date title in options',
+    (tester) async {
+      final note = Note(blocks: [NoteBlock.text('A title-free note')]);
+      await container.read(notesProvider.notifier).put(note);
+      await launch(tester);
+      expect(find.text('Untitled note'), findsNothing);
+      await tester.tap(find.byKey(ValueKey('note-tile-${note.id}')));
+      await tester.pumpAndSettle();
+      expect(find.text('Use today as title'), findsNothing);
+      await tester.tap(find.byTooltip('Note options'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use today as title'));
+      await tester.pumpAndSettle();
+      expect(
+        container.read(notesProvider).single.title,
+        'Saturday, November 7, 2026',
+      );
+      expect(find.text('Use today as title'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Trash countdown refreshes and expires notes while the app is open',
+    (tester) async {
+      final start = DateTime(2026, 11, 7, 10, 30);
+      final fakeStart = tester.binding.clock.now();
+      await withClock(
+        Clock(
+          () => start.add(tester.binding.clock.now().difference(fakeStart)),
+        ),
+        () async {
+          final controller = container.read(notesProvider.notifier);
+          await container.read(trashRetentionProvider.notifier).set(7);
+          final soon = Note(
+            title: 'Delete shortly',
+            blocks: [NoteBlock.text('Disposable content')],
+            isDeleted: true,
+            deletedAt: start
+                .subtract(const Duration(days: 7))
+                .add(const Duration(seconds: 10))
+                .millisecondsSinceEpoch,
+          );
+          final later = Note(
+            title: 'Keep for one more day',
+            isDeleted: true,
+            deletedAt: start
+                .subtract(const Duration(days: 6))
+                .add(const Duration(seconds: 10))
+                .millisecondsSinceEpoch,
+          );
+          await controller.put(soon);
+          await controller.put(later);
+          await launch(tester);
+          await openLibraryFolder(tester, 'Trash');
+          expect(find.text('1 day left'), findsOneWidget);
+          expect(find.text('2 days left'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 11));
+          await tester.pumpAndSettle();
+          expect(find.text('Delete shortly'), findsNothing);
+          expect(find.text('1 day left'), findsOneWidget);
+          expect(find.text('2 days left'), findsNothing);
+          final deleted = controller.notes.singleWhere(
+            (note) => note.id == soon.id,
+          );
+          expect(deleted.isPurged, true);
+          expect(deleted.blocks, isEmpty);
+          expect(controller.pending, contains(soon.id));
+          expect(
+            controller.notes
+                .singleWhere((note) => note.id == later.id)
+                .isPurged,
+            false,
+          );
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+        },
+      );
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Trash retention settings save long retention and confirm shortening',
+    (tester) async {
+      await launch(tester);
+      await tester.tap(find.byTooltip('Settings and account'));
+      await tester.pumpAndSettle();
+      final setting = find.byKey(const ValueKey('trash-retention'));
+      await tester.ensureVisible(setting);
+      await tester.tap(setting);
+      await tester.pumpAndSettle();
+      for (final days in [7, 14, 30, 90]) {
+        expect(find.text('$days days'), findsWidgets);
+      }
+      await tester.tap(find.text('90 days').last);
+      await tester.pumpAndSettle();
+      expect(container.read(trashRetentionProvider), 90);
+      expect(
+        container.read(preferencesProvider).getInt('trash_retention_days'),
+        90,
+      );
+      await tester.tap(setting);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('7 days').last);
+      await tester.pumpAndSettle();
+      expect(find.text('Shorten Trash retention?'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(container.read(trashRetentionProvider), 90);
     },
   );
 
