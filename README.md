@@ -4,7 +4,7 @@ Scribefold is an Android app for notes and journals. Write offline, organize not
 
 [Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest) · [What changed since 1.0.43](docs/RELEASE_1.0.50.md)
 
-![Scribefold on three phone mockups showing the notes library, editor and settings](docs/media/scribefold-overview.png)
+![Scribefold Saved Views and slash commands on phone mockups](docs/media/scribefold-library-editor.png)
 
 ## What you can do
 
@@ -18,17 +18,19 @@ Scribefold is an Android app for notes and journals. Write offline, organize not
 - Use Light, Dark or System appearance, enable AMOLED black and choose global or per-note colors.
 - Share individual notes or export ordinary notes as Markdown. Image exports can include a ZIP.
 
-## Screenshots
+## App previews
 
-| Library | Editor | Appearance |
-| --- | --- | --- |
-| ![Notes library with fictional notes](docs/media/library.png) | ![Editor showing a checklist and quote](docs/media/editor.png) | ![Appearance settings showing the Violet accent](docs/media/settings.png) |
+![Scribefold Calendar reminders and note backlinks on phone mockups](docs/media/scribefold-reminders-backlinks.png)
 
-[Writing mockup](docs/media/scribefold-writing.png) · [Android startup screen](docs/media/android-startup.png)
+The mockups use app screens rendered with fictional notes. [Appearance](docs/media/settings.png) · [Android startup](docs/media/android-startup.png) · [Templates](test/goldens/templates-dark.png) · [Details cards](test/goldens/details-payment-face-dark.png)
 
-[Library menu](test/goldens/library-menu-compact.png) · [Template grid](test/goldens/templates-dark.png) · [Label grid](test/goldens/manage-labels-dark.png) · [Details Card](test/goldens/details-payment-face-dark.png)
+## APK downloads
 
-The three app screenshots use fictional notes rendered from the app. The startup image was captured on a Samsung phone.
+![Daily APK downloads and cumulative total](docs/media/apk-downloads.svg)
+
+[View snapshot data](docs/metrics/apk-downloads.json) · [Daily workflow](https://github.com/GOne0816/scribefold/actions/workflows/apk-downloads.yml)
+
+The chart counts APK downloads from public GitHub releases. Historical downloads are included in the starting total. Daily bars show the change between consecutive snapshots taken in India Standard Time.
 
 ## Documentation
 
