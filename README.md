@@ -6,9 +6,11 @@
 
 Android 7.0 or later · Google sign-in is optional
 
-![Scribefold Saved Views and slash commands on phone mockups](docs/media/scribefold-library-editor.png)
+| Home | Editor | Checklist |
+| --- | --- | --- |
+| ![Notes library](docs/media/scribefold-current-home.png) | ![Scribefold editor](docs/media/scribefold-phone-editor.png) | ![Checklist in Scribefold](docs/media/scribefold-checklist-latest.png) |
 
-*App previews use fictional notes.*
+*Home is a test-rendered preview; editor and checklist were captured on an Android phone. All notes shown are examples.*
 
 ## Make space for your ideas
 
@@ -30,9 +32,9 @@ Local-only and unsynced notes do not have a cloud backup. Before changing device
 
 ## Explore the app
 
-![Scribefold Calendar reminders and note backlinks on phone mockups](docs/media/scribefold-reminders-backlinks.png)
+The screenshots above show the current note library and editor.
 
-The mockups use app screens rendered with fictional notes. [Appearance](docs/media/settings.png) · [Android startup](docs/media/android-startup.png) · [Templates](test/goldens/templates-dark.png) · [Details cards](test/goldens/details-payment-face-dark.png)
+[User guide](docs/USER_GUIDE.md) · [Latest release](https://github.com/GOne0816/scribefold/releases/latest)
 
 ## APK downloads
 
