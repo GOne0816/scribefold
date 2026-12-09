@@ -59,6 +59,8 @@ Choose **Start on this device** to develop and test locally. For work on sign-in
 
 ### Contribute
 
+Read the [contribution guide](CONTRIBUTING.md) for setup, testing, and pull request details.
+
 1. Browse the [open issues](https://github.com/GOne0816/scribefold/issues) for a bug or improvement. For a larger change, describe the idea in an issue so it can be discussed before implementation.
 2. Create a branch in your fork and keep your change focused. Run `flutter analyze` and `flutter test`. If you change Firebase rules, follow the emulator test steps in the [developer guide](docs/DEVELOPMENT.md#tests).
 3. Open a [pull request](https://github.com/GOne0816/scribefold/pulls) with the problem, what changed, and how you verified it. Include a screenshot or short recording for visible UI changes.
