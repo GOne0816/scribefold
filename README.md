@@ -1,59 +1,66 @@
 # Scribefold
 
-**A notes and journaling app for Android.** Capture ideas, organize your notes, and write offline. Connect a Google account when you want to sync across devices.
+Scribefold is a notes and journaling app for Android. Capture ideas, turn plans into checklists, and find your notes again with search, labels, and saved views. You can write offline and choose whether to sync with Google.
 
-### [Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest)
-
-Android 7.0 or later · Google sign-in is optional
+**[Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest)** · [User guide](docs/USER_GUIDE.md) · [Contribute](#for-developers)
 
 ![Three Scribefold phone mockups showing the notes library, a checklist, and the block picker](docs/media/scribefold-ui-phone-mockup.jpg)
 
-*The notes library is shown with test data. The checklist and block picker were captured on an Android phone using sample notes.*
+*The library preview uses test data. The checklist and block picker were captured on an Android phone using sample notes.*
 
-## Make space for your ideas
+## For Android users
 
-- **Write your way:** Create notes and journal entries with headings, checklists, quotes, code, tables, photos, and more. Type `/` on a blank line to find blocks.
-- **Find things again:** Use search, labels, pins, saved views, and backlinks to organize and navigate your notes.
-- **Plan ahead:** Add calendar blocks and reminders for notes or dated events.
-- **Keep writing offline:** Start on your device without an account, or sign in with Google to sync across your Android devices.
-- **Protect selected notes:** Lock and encrypt notes with a master PIN and supported fingerprint authentication.
-- **Make it yours:** Choose light or dark mode, AMOLED black, and colors for your notes.
-- **Take your writing with you:** Share notes or export ordinary notes as Markdown, with a ZIP option for images.
+### Install Scribefold
 
-## Install on Android
+The APK supports ARM64 phones running Android 7.0 or later.
 
-1. Open the [latest release](https://github.com/GOne0816/scribefold/releases/latest) and download the `.apk` file under **Assets**.
-2. Open the downloaded file. Android may ask you to allow installations from your browser or file manager.
-3. Open Scribefold and choose **Start on this device**, or **Continue with Google** if you want sync.
+1. Open the [latest GitHub release](https://github.com/GOne0816/scribefold/releases/latest) and download the Android APK.
+2. Open the downloaded file and follow the prompts. Android may ask you to allow installations from the browser or file manager you used.
+3. Open Scribefold and choose **Start on this device** to write offline without an account, or **Continue with Google** to sync across Android devices.
 
-Local-only and unsynced notes do not have a cloud backup. Before changing devices, check that notes are synced or export the notes you need. See the [user guide](docs/USER_GUIDE.md) for backup and recovery details.
+### Write your first note
 
-## Explore the app
+1. Tap **New note**, give it a title, and start writing. Scribefold saves your changes as you type.
+2. Tap **+ Insert** to add a block such as a heading, checklist, quote, table, or photo. You can also type `/` on a blank line to find a block. Try `/check` to add a checklist.
+3. Return to **My notes**. Search for a word from your note or use labels, pins, and saved views to organize notes you want to revisit.
 
-The screenshots above show the current note library and editor.
+You can also set reminders, use backlinks to navigate between related notes, lock selected notes with a master PIN or supported fingerprint, and switch between light, dark, and AMOLED themes. See the [user guide](docs/USER_GUIDE.md) for more workflows.
 
-[User guide](docs/USER_GUIDE.md) · [Latest release](https://github.com/GOne0816/scribefold/releases/latest)
+### Updates, backups, and feedback
 
-## APK downloads
+- **Update the app.** Download the new signed APK and install it over your existing Scribefold installation. Android requires a matching signing certificate. See the [release history](https://github.com/GOne0816/scribefold/releases) for changes and APK checksums.
+- **Keep a backup.** Local-only and unsynced notes do not have a cloud backup. Before switching phones, confirm sync has finished or export your notes. See the [backup and recovery guide](docs/USER_GUIDE.md#sync-and-backup).
+- **Share feedback.** [Open an issue](https://github.com/GOne0816/scribefold/issues) for a bug or feature request. For a bug, include your Scribefold version, Android version, and the steps to reproduce it.
+
+<details>
+<summary>GitHub APK download stats</summary>
 
 ![Daily APK downloads and cumulative total](docs/media/apk-downloads.svg)
 
 [View snapshot data](docs/metrics/apk-downloads.json) · [Daily workflow](https://github.com/GOne0816/scribefold/actions/workflows/apk-downloads.yml)
 
-The chart counts APK downloads from public GitHub releases. Historical downloads are included in the starting total. Daily bars show the change between consecutive snapshots taken in India Standard Time.
+The chart counts APK downloads from public GitHub releases. Historical downloads are included in the starting total. Daily bars show the change between snapshots taken in India Standard Time.
 
-## Documentation
+</details>
 
-- [User guide](docs/USER_GUIDE.md) — notes, sync, backup, privacy, and appearance.
-- [Developer setup](docs/DEVELOPMENT.md) — local builds, testing, Firebase, and signing.
-- [Firebase setup](docs/FIREBASE_SETUP.md) — configure your own Google sign-in and sync project.
-- [Architecture and data](docs/DEVELOPMENT.md#architecture-and-data) — storage, sync, and encryption.
-- [What changed in 1.0.70](docs/RELEASE_1.0.70.md) — updates since 1.0.50.
-- [What changed in 1.0.50](docs/RELEASE_1.0.50.md) — updates since 1.0.43.
-- [Release history](https://github.com/GOne0816/scribefold/releases) — updates and Android APKs.
+## For developers
 
-## Feedback
+### Run Scribefold locally
 
-Tried Scribefold? [Open an issue](https://github.com/GOne0816/scribefold/issues) to report a problem, suggest an improvement, or share what you would like to see next.
+Install Flutter 3.47.7 or newer with Dart 3.13.5 or newer, set up the Android SDK, and connect an Android phone or start an emulator. Fork the repository if you plan to open a pull request, then clone your fork.
 
-The [notes on tables](docs/TABLE_BLOCKS.md), [editor controls](docs/EDITOR_PILL_USABILITY.md), and [security design](docs/MASTER_LOCK.md) include inherited implementation history. Bundled fonts and Flutter Quill retain their respective notices under `assets/fonts/` and `third_party/flutter_quill/`.
+```sh
+flutter doctor -v
+flutter pub get --enforce-lockfile
+flutter run
+```
+
+Choose **Start on this device** to develop and test locally. For work on sign-in or sync, use your own Firebase project. The [developer guide](docs/DEVELOPMENT.md) covers prerequisites, tests, and Android signing. See also the [Firebase setup guide](docs/FIREBASE_SETUP.md).
+
+### Contribute
+
+1. Browse the [open issues](https://github.com/GOne0816/scribefold/issues) for a bug or improvement. For a larger change, describe the idea in an issue so it can be discussed before implementation.
+2. Create a branch in your fork and keep your change focused. Run `flutter analyze` and `flutter test`. If you change Firebase rules, follow the emulator test steps in the [developer guide](docs/DEVELOPMENT.md#tests).
+3. Open a [pull request](https://github.com/GOne0816/scribefold/pulls) with the problem, what changed, and how you verified it. Include a screenshot or short recording for visible UI changes.
+
+Start with the [architecture and data guide](docs/DEVELOPMENT.md#architecture-and-data) to find your way around the code. The [table implementation notes](docs/TABLE_BLOCKS.md), [editor controls](docs/EDITOR_PILL_USABILITY.md), and [security design](docs/MASTER_LOCK.md) document individual areas. Bundled fonts and Flutter Quill retain their respective notices under `assets/fonts/` and `third_party/flutter_quill/`.
