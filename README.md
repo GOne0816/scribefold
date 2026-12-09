@@ -6,11 +6,9 @@
 
 Android 7.0 or later · Google sign-in is optional
 
-| Home | Editor | Checklist |
-| --- | --- | --- |
-| ![Notes library](docs/media/scribefold-current-home.png) | ![Scribefold editor](docs/media/scribefold-phone-editor.png) | ![Checklist in Scribefold](docs/media/scribefold-checklist-latest.png) |
+![Three Scribefold phone mockups showing the notes library, a checklist, and the block picker](docs/media/scribefold-ui-phone-mockup.jpg)
 
-*Home is a test-rendered preview; editor and checklist were captured on an Android phone. All notes shown are examples.*
+*The notes library is shown with test data. The checklist and block picker were captured on an Android phone using sample notes.*
 
 ## Make space for your ideas
 
