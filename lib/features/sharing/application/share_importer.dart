@@ -19,7 +19,7 @@ class ShareImporter {
     if (note == null) {
       final claimed = await inbox.claim(receipt.id, owner);
       if (!current() || claimed.owner != owner) return null;
-      note = claimed.toNote();
+      note = claimed.toNote().copyWith(color: notes.creationColor);
       await notes.put(note, markEdited: false);
     } else {
       // A previous write may have failed after updating memory, or the process

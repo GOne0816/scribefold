@@ -19,6 +19,7 @@ class SearchHighlight extends StatelessWidget {
   });
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     final spans = <TextSpan>[];
     var cursor = 0;
     for (final range in query.highlights(text)) {
@@ -30,8 +31,9 @@ class SearchHighlight extends StatelessWidget {
           text: text.substring(range.start, range.end),
           style: TextStyle(
             fontWeight: FontWeight.w700,
-            backgroundColor: Theme.of(context).colorScheme.primary
-                .withValues(alpha: .22),
+            backgroundColor: colors.primary.withValues(
+              alpha: colors.brightness == Brightness.dark ? .32 : .24,
+            ),
           ),
         ),
       );

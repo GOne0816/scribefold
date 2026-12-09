@@ -2,7 +2,7 @@
 
 Scribefold is an Android app for notes and journals. Write offline, organize notes with labels, and connect Google when you want sync across devices.
 
-[Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest) · [What changed since 1.0.43](docs/RELEASE_1.0.50.md)
+[Download Scribefold for Android](https://github.com/GOne0816/scribefold/releases/latest) · [What changed since 1.0.50](docs/RELEASE_1.0.70.md)
 
 ![Scribefold Saved Views and slash commands on phone mockups](docs/media/scribefold-library-editor.png)
 
@@ -38,6 +38,7 @@ The chart counts APK downloads from public GitHub releases. Historical downloads
 - [Developer setup](docs/DEVELOPMENT.md) covers local builds, testing, Firebase and release signing.
 - [Firebase setup](docs/FIREBASE_SETUP.md) covers setting up your own Google sign-in and sync project.
 - [Architecture and data](docs/DEVELOPMENT.md#architecture-and-data) covers storage, sync, and encryption.
+- [What changed in 1.0.70](docs/RELEASE_1.0.70.md) covers updates since 1.0.50.
 - [What changed in 1.0.50](docs/RELEASE_1.0.50.md) covers updates since 1.0.43.
 - [Release history](https://github.com/GOne0816/scribefold/releases) lists updates, Android APKs and their SHA-256 checksums.
 

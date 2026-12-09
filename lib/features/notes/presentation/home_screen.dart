@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import '../../images/application/image_loader.dart';
@@ -24,6 +25,7 @@ import '../application/notes_controller.dart';
 import '../application/trash_expiry.dart';
 import '../application/sync_engine.dart' show SyncPhase;
 import '../data/markdown_export.dart';
+import '../domain/document_find.dart';
 import '../domain/note.dart';
 import '../domain/note_labels.dart';
 import '../domain/search_query.dart';
@@ -60,10 +62,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   final selected = <String>{};
   final tileLayouts = NoteLayoutCache();
   bool editorOpen = false;
+  bool showNewNoteHint = false;
+  static const newNoteHintSeen = 'new_note_hint_seen';
   List<Note> visibleNotes = const [];
   SelectionMenu selectionMenu = SelectionMenu.actions;
   bool selectionBusy = false, lockingNotes = false;
   final search = TextEditingController();
+  final homeScroll = ScrollController();
   final searchIndex = NoteSearchIndex();
   late String workspace;
   SearchQuery parsedQuery = SearchQuery('');
@@ -154,6 +159,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _queryChanged(String value) {
     setState(() {
       query = value;
+      showNewNoteHint = false;
       parsedQuery = SearchQuery(value);
       activeView = null;
       selected.clear();
@@ -181,6 +187,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     super.initState();
     workspace = ref.read(notesProvider.notifier).owner;
     savedViews = _readSavedViews();
+    final preferences = ref.read(preferencesProvider);
+    showNewNoteHint =
+        preferences.getBool(newNoteHintSeen) != true &&
+        ref.read(notesProvider).every((note) => note.isPurged);
+    if (showNewNoteHint) unawaited(preferences.setBool(newNoteHintSeen, true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _discardEmptyNotes();
     });
@@ -206,6 +217,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   @override
   void dispose() {
     search.dispose();
+    homeScroll.dispose();
     super.dispose();
   }
 
@@ -321,14 +333,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   });
 
   Future<void> _new() => _run(() async {
+    if (showNewNoteHint) setState(() => showNewNoteHint = false);
     FocusManager.instance.primaryFocus?.unfocus();
     final note = await ref
         .read(notesProvider.notifier)
         .create(labels: activeLabels.toList());
     HapticFeedback.lightImpact();
-    if (mounted) await _open(note);
+    if (mounted) await _open(note, fromCreateButton: true);
   });
-  Future<void> _open(Note note) async {
+
+  Future<void> _open(
+    Note note, {
+    HomeSearchLine? searchLine,
+    bool fromCreateButton = false,
+  }) async {
     if (selected.isNotEmpty) {
       if (selectionBusy) return;
       setState(() {
@@ -343,6 +361,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     if (editorOpen) return;
+    final returnOffset = homeScroll.hasClients ? homeScroll.offset : null;
     FocusManager.instance.primaryFocus?.unfocus();
     final owner = ref.read(notesProvider.notifier).owner;
     setState(() {
@@ -364,7 +383,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           context,
           NexaMotion.close,
         ),
-        pageBuilder: (_, _, _) => NoteEditor(noteId: note.id, session: session),
+        pageBuilder: (_, _, _) => NoteEditor(
+          noteId: note.id,
+          session: session,
+          homeSearchLine: note.isLocked ? null : searchLine,
+        ),
         transitionsBuilder: (routeContext, a, _, child) {
           final theme = notePaperTheme(
             ref
@@ -381,6 +404,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             noteId: note.id,
             animation: a,
             color: theme.scaffoldBackgroundColor,
+            fromCreateButton: fromCreateButton,
             child: child,
           );
         },
@@ -409,6 +433,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (mounted) setState(() => editorOpen = false);
     }
     if (!mounted) return;
+    if (returnOffset != null &&
+        ref.read(notesProvider.notifier).owner == owner) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            editorOpen ||
+            !homeScroll.hasClients ||
+            ref.read(notesProvider.notifier).owner != owner) {
+          return;
+        }
+        final position = homeScroll.position;
+        final offset = returnOffset.clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        );
+        if (!position.isScrollingNotifier.value &&
+            (position.pixels - offset).abs() > .5) {
+          homeScroll.jumpTo(offset);
+        }
+      });
+    }
     await _run(() async {
       final controller = ref.read(notesProvider.notifier);
       if (controller.owner != owner) return;
@@ -756,6 +800,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         }
       },
       child: Scaffold(
+        resizeToAvoidBottomInset: !editorOpen,
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -770,6 +815,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   math.max(0.0, (constraints.maxWidth - side * 2 - 1160) / 2);
               return CustomScrollView(
                 key: const ValueKey('home-scroll'),
+                controller: homeScroll,
                 scrollCacheExtent: const ScrollCacheExtent.pixels(240),
                 keyboardDismissBehavior:
                     ScrollViewKeyboardDismissBehavior.onDrag,
@@ -832,19 +878,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     ),
                                   ),
                                   if (section != 'Notes') ...[
-                                    IconButton(
-                                      tooltip: 'Back to notes',
+                                    NexaToolbarIconButton(
+                                      label: 'Back to notes',
+                                      icon: Icons.arrow_back_rounded,
+                                      foreground: scheme.onSurface,
                                       onPressed: () => _showFolder('Notes'),
-                                      icon: const Icon(
-                                        Icons.arrow_back_rounded,
-                                      ),
                                     ),
                                     const SizedBox(width: 4),
                                   ],
-                                  IconButton.filledTonal(
-                                    tooltip: 'Settings and account',
+                                  NexaToolbarIconButton(
+                                    label: 'Settings and account',
+                                    icon: Icons.settings_outlined,
+                                    foreground: scheme.onSurface,
+                                    fill: scheme.surfaceContainerHigh,
                                     onPressed: _settings,
-                                    icon: const Icon(Icons.settings_outlined),
                                   ),
                                 ],
                               ),
@@ -873,7 +920,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           ? Icons.lock_outline_rounded
                                           : Icons.search_rounded,
                                       color: scheme.onSurfaceVariant,
-                                      size: 20,
+                                      size: NexaUi.iconSize,
                                     ),
                                     hintText: section == 'Locked'
                                         ? 'Search locked note names'
@@ -894,12 +941,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         mainAxisSize: MainAxisSize.min,
                                         children: [
                                           if (query.isNotEmpty)
-                                            IconButton(
-                                              tooltip: 'Clear search',
-                                              icon: const Icon(
-                                                Icons.close_rounded,
-                                                size: 20,
-                                              ),
+                                            NexaToolbarIconButton(
+                                              label: 'Clear search',
+                                              icon: Icons.close_rounded,
+                                              foreground:
+                                                  scheme.onSurfaceVariant,
                                               onPressed: selectionBusy
                                                   ? null
                                                   : _clearSearch,
@@ -974,24 +1020,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             ],
                                             for (final view in savedViews) ...[
                                               const SizedBox(width: 8),
-                                              ChoiceChip(
-                                                showCheckmark: false,
-                                                avatar: const Icon(
-                                                  Icons.bookmark_border_rounded,
-                                                  size: 16,
-                                                ),
-                                                label: ConstrainedBox(
-                                                  constraints:
-                                                      const BoxConstraints(
-                                                        maxWidth: 132,
-                                                      ),
-                                                  child: Text(
-                                                    view.name,
-                                                    maxLines: 1,
-                                                    overflow:
-                                                        TextOverflow.ellipsis,
-                                                  ),
-                                                ),
+                                              _HomeLabelChip(
+                                                label: view.name,
+                                                isSavedView: true,
                                                 selected:
                                                     activeView?.id == view.id,
                                                 onSelected: (_) =>
@@ -1000,9 +1031,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                             ],
                                             for (final tag in labels) ...[
                                               const SizedBox(width: 8),
-                                              ChoiceChip(
-                                                showCheckmark: false,
-                                                label: Text(tag),
+                                              _HomeLabelChip(
+                                                label: tag,
                                                 selected: activeLabels.contains(
                                                   tag,
                                                 ),
@@ -1066,7 +1096,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ? SizedBox(
                   width: math.min(
                     MediaQuery.sizeOf(context).width - 32,
-                    section == 'Trash' ? 240 : 440,
+                    section == 'Trash'
+                        ? 200
+                        : selectionMenu == SelectionMenu.actions
+                        ? 352
+                        : 440,
                   ),
                   child: HomeSelectionPill(
                     count: selected.length,
@@ -1092,11 +1126,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 )
               : !_canCreate
               ? const SizedBox.shrink()
-              : FloatingActionButton.extended(
-                  onPressed: _new,
-                  tooltip: 'Create a note',
-                  icon: const Icon(Icons.add_rounded, size: 22),
-                  label: const Text('New note'),
+              : Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.bottomRight,
+                  children: [
+                    NexaNoteAction(onPressed: _new),
+                    if (showNewNoteHint &&
+                        section == 'Notes' &&
+                        !searching &&
+                        !editorOpen &&
+                        all.every((note) => note.isPurged))
+                      const Positioned(
+                        right: 14,
+                        bottom: 62,
+                        child: _NewNoteHint(),
+                      ),
+                  ],
                 ),
         ),
       ),
@@ -1154,7 +1199,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         trashDaysLeft: now == null
             ? null
             : note.trashDaysRemaining(now, retention),
-        onTap: () => _open(note),
+        onTap: () => _open(note, searchLine: searchHits[note.id]?.line),
         onLongPress: () => _select(note),
       ),
     );
@@ -1255,6 +1300,121 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     ),
   );
+}
+
+class _NewNoteHint extends StatelessWidget {
+  const _NewNoteHint();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final fill = colors.surfaceContainerHighest.withValues(alpha: .50);
+
+    Widget dot(double size) => DecoratedBox(
+      decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
+      child: SizedBox.square(dimension: size),
+    );
+
+    return IgnorePointer(
+      child: TweenAnimationBuilder<double>(
+        duration: NexaMotion.duration(context, NexaMotion.open),
+        curve: NexaMotion.curve,
+        tween: Tween(begin: 0, end: 1),
+        builder: (context, value, child) => NexaAnchorReveal(
+          animation: AlwaysStoppedAnimation(value),
+          child: child!,
+        ),
+        child: Semantics(
+          liveRegion: true,
+          child: Column(
+            key: const ValueKey('new-note-hint'),
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: fill,
+                  shape: const StadiumBorder(),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 13,
+                    vertical: 7,
+                  ),
+                  child: Text(
+                    'Start your first note',
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: colors.onSurfaceVariant.withValues(alpha: .80),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 2),
+              Padding(padding: const EdgeInsets.only(right: 20), child: dot(7)),
+              const SizedBox(height: 2),
+              Padding(padding: const EdgeInsets.only(right: 15), child: dot(4)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeLabelChip extends StatelessWidget {
+  const _HomeLabelChip({
+    required this.label,
+    required this.selected,
+    required this.onSelected,
+    this.isSavedView = false,
+  });
+
+  final String label;
+  final bool selected, isSavedView;
+  final ValueChanged<bool> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final activeView = isSavedView && selected;
+    final foreground = activeView
+        ? scheme.onPrimary
+        : selected
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    final icon = isSavedView
+        ? (selected ? Icons.bookmark_rounded : Icons.bookmark_border_rounded)
+        : Icons.tag_rounded;
+    return ChoiceChip(
+      showCheckmark: false,
+      color: WidgetStatePropertyAll(
+        activeView ? scheme.primary : scheme.surfaceContainerLow,
+      ),
+      side: BorderSide(
+        color: selected
+            ? scheme.primary
+            : scheme.outlineVariant.withValues(alpha: .65),
+      ),
+      avatar: Icon(icon, size: 14, color: foreground),
+      avatarBoxConstraints: const BoxConstraints.tightFor(
+        width: 14,
+        height: 16,
+      ),
+      tooltip: isSavedView ? 'Saved view · $label' : 'Tag · $label',
+      labelStyle: theme.textTheme.labelMedium?.copyWith(
+        color: foreground,
+        fontWeight: activeView ? FontWeight.w600 : null,
+      ),
+      label: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 132),
+        child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ),
+      selected: selected,
+      onSelected: onSelected,
+    );
+  }
 }
 
 /// Sync notifications repaint only the indicator, not the measured bento grid.

@@ -255,7 +255,8 @@ ThemeData _themeFor(
       highlightElevation: 0,
       backgroundColor: scheme.primary,
       foregroundColor: scheme.onPrimary,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      extendedTextStyle: text.labelLarge,
+      shape: NexaUi.noteActionShape,
     ),
     textSelectionTheme: TextSelectionThemeData(
       cursorColor: scheme.primary,

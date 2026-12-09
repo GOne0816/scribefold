@@ -15,7 +15,6 @@ import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/data/local_store.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
 import 'package:scribefold/features/notes/presentation/formatting_toolbar.dart';
-import 'package:scribefold/features/notes/presentation/editor_pill_surface.dart';
 import 'package:scribefold/features/settings/preferences.dart';
 
 class MemoryLocalStore extends LocalStore {
@@ -131,7 +130,9 @@ Future<void> main() async {
       await launch(tester);
       await tester.tap(find.text(note.title));
       await tester.pumpAndSettle();
-      final pillRect = tester.getRect(find.byType(EditorPillSurface));
+      final pillRect = tester.getRect(
+        find.byKey(const ValueKey('insert-action-surface')),
+      );
 
       Future<void> removeFirst({bool capture = false}) async {
         final gesture = await tester.startGesture(
@@ -143,7 +144,10 @@ Future<void> main() async {
         await gesture.moveBy(const Offset(0, 12));
         await tester.pumpAndSettle();
         if (capture) {
-          expect(tester.getRect(find.byType(EditorPillSurface)), pillRect);
+          expect(
+            tester.getRect(find.byKey(const ValueKey('insert-action-surface'))),
+            pillRect,
+          );
           await expectLater(
             find.byKey(const ValueKey('capture')),
             matchesGoldenFile('goldens/drag-delete-pill.png'),
@@ -164,10 +168,15 @@ Future<void> main() async {
         expect(container.read(notesProvider).single.blocks.length, 1);
         final notice = find.byKey(const ValueKey('block-deleted-notice'));
         expect(notice, findsOneWidget);
+        expect(find.text('Block removed'), findsOneWidget);
         expect(find.byType(SnackBar), findsNothing);
         expect(
           tester.getBottomLeft(notice).dy,
-          lessThan(tester.getTopLeft(find.byType(EditorPillSurface)).dy),
+          lessThan(
+            tester
+                .getTopLeft(find.byKey(const ValueKey('insert-action-surface')))
+                .dy,
+          ),
         );
       }
 
@@ -177,8 +186,11 @@ Future<void> main() async {
         matchesGoldenFile('goldens/block-deleted-notice.png'),
       );
       await tester.pump(const Duration(milliseconds: 3100));
-      expect(find.text('Block deleted'), findsNothing);
-      expect(tester.getRect(find.byType(EditorPillSurface)), pillRect);
+      expect(find.text('Block removed'), findsNothing);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('insert-action-surface'))),
+        pillRect,
+      );
       await tester.tap(find.byTooltip('Undo'));
       await tester.pumpAndSettle();
       expect(container.read(notesProvider).single.blocks.length, 2);
@@ -192,7 +204,7 @@ Future<void> main() async {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Block deleted'), findsNothing);
+      expect(find.text('Block removed'), findsNothing);
       expect(container.read(notesProvider).single.blocks.length, 2);
       await removeFirst();
       // A subsequent edit must not leave an Undo labelled for an older deletion.
@@ -201,7 +213,7 @@ Future<void> main() async {
         'A new title',
       );
       await tester.pumpAndSettle();
-      expect(find.text('Block deleted'), findsNothing);
+      expect(find.text('Block removed'), findsNothing);
       await tester.tap(find.byTooltip('Undo'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Undo'));
@@ -211,7 +223,7 @@ Future<void> main() async {
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 4));
-      expect(find.text('Block deleted'), findsNothing);
+      expect(find.text('Block removed'), findsNothing);
       expect(tester.takeException(), isNull);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.android),
@@ -558,7 +570,7 @@ Future<void> main() async {
       // Styling remains accessible without putting a menu on every line.
       tester.widget<q.QuillEditor>(editors.at(1)).focusNode.requestFocus();
       await tester.pumpAndSettle();
-      await tapPill(tester, 'Block type');
+      await tapPill(tester, 'Add content to note');
       await tester.pumpAndSettle();
       await tapPill(tester, 'Heading 3');
       await tester.pumpAndSettle();

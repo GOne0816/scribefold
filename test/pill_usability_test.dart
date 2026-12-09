@@ -113,41 +113,29 @@ void main() {
       t.testTextInput.log.where((c) => c.method == 'TextInput.hide').length;
 
   testWidgetsAtFixedTime(
-    'common tool positions stay fixed between text and table cells',
+    'writing tools stay visible when table tools appear for a cell',
     (t) async {
       await open(t, width: 360);
       text(t).focusNode.requestFocus();
       await t.pumpAndSettle();
-      final names = [
-        'Block type',
-        'Text formatting',
-        'Block actions',
-        'Finish editing',
-      ];
-      final positions = {
-        for (final name in names) name: t.getRect(find.byTooltip(name)),
-      };
-      expect(find.byTooltip('Copy and paste'), findsNothing);
-      await selectCell(t);
-      for (final name in names) {
-        expect(
-          t.getRect(find.byTooltip(name)).left,
-          positions[name]!.left,
-          reason: name,
-        );
-        expect(t.getSize(find.byTooltip(name)).width, greaterThanOrEqualTo(48));
+      final names = ['Add content to note'];
+      void expectWritingTools() {
+        for (final name in names) {
+          final button = find.byTooltip(name);
+          expect(button.hitTestable(), findsOneWidget, reason: name);
+          expect(t.getSize(button).width, greaterThanOrEqualTo(48));
+        }
+        expect(find.byTooltip('Block actions'), findsNothing);
       }
+
+      expectWritingTools();
+      await selectCell(t);
+      expectWritingTools();
       expect(find.byTooltip('Table tools').hitTestable(), findsOneWidget);
       text(t).focusNode.requestFocus();
       await t.pumpAndSettle();
       expect(find.byTooltip('Table tools'), findsNothing);
-      for (final name in names) {
-        expect(
-          t.getRect(find.byTooltip(name)).left,
-          positions[name]!.left,
-          reason: name,
-        );
-      }
+      expectWritingTools();
       expect(t.takeException(), isNull);
     },
   );
@@ -163,7 +151,7 @@ void main() {
       await t.pumpAndSettle();
       final current = focused(t);
       final before = hides(t);
-      await tapPill(t, 'Block type');
+      await tapPill(t, 'Add content to note');
 
       for (final group in {
         'Writing': [
@@ -271,6 +259,48 @@ void main() {
   );
 
   testWidgetsAtFixedTime(
+    'nested picker tools return to their previous panel and shrink into Insert on close',
+    (t) async {
+      await open(t, width: 320);
+      text(t).focusNode.requestFocus();
+      await t.pumpAndSettle();
+      final surface = find.byKey(const ValueKey('insert-action-surface'));
+      final original = t.getRect(surface);
+
+      await tapPill(t, 'Add content to note');
+      await t.tap(find.text('Layout'));
+      await t.pumpAndSettle();
+      await tapPill(t, 'Block actions');
+      await tapPill(t, 'Text formatting');
+      expect(find.byTooltip('Bold'), findsOneWidget);
+
+      await tapPill(t, 'Back to tools');
+      expect(find.text('Block actions'), findsOneWidget);
+      await tapPill(t, 'Back to tools');
+      expect(find.byTooltip('Bullet list'), findsOneWidget);
+      await tapPill(t, 'Back to tools');
+      expect(t.getRect(surface), original);
+
+      for (final format in [false, true]) {
+        await tapPill(t, 'Add content to note');
+        await tapPill(t, 'Block actions');
+        if (format) await tapPill(t, 'Text formatting');
+        final expanded = t.getRect(surface);
+        await t.tap(find.byTooltip('Close tools'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 45));
+        final closing = t.getRect(surface);
+        expect(closing.width, lessThan(expanded.width));
+        expect(closing.width, greaterThan(original.width));
+        expect(closing.bottomRight, original.bottomRight);
+        await t.pumpAndSettle();
+        expect(t.getRect(surface), original);
+      }
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
     'table groups retain selection and keyboard and return to their own parent',
     (t) async {
       await open(t);
@@ -321,12 +351,12 @@ void main() {
     (t) async {
       await open(t, width: 320);
       await selectCell(t);
-      final plus = t.getRect(find.byTooltip('Block type'));
+      final plus = t.getRect(find.byTooltip('Add content to note'));
       final context = t.getRect(find.byTooltip('Table tools'));
       for (final dx in [-600.0, 600.0]) {
         await t.drag(find.byKey(const ValueKey('pill-root')), Offset(dx, 0));
         await t.pumpAndSettle();
-        expect(t.getRect(find.byTooltip('Block type')), plus);
+        expect(t.getRect(find.byTooltip('Add content to note')), plus);
         expect(t.getRect(find.byTooltip('Table tools')), context);
         expect(find.byTooltip('Table tools').hitTestable(), findsOneWidget);
       }
@@ -392,7 +422,7 @@ void main() {
       await tapPill(t, 'Cell alignment');
       text(t).focusNode.requestFocus();
       await t.pumpAndSettle();
-      expect(find.byTooltip('Block type'), findsOneWidget);
+      expect(find.byTooltip('Add content to note'), findsOneWidget);
       expect(find.byTooltip('Align cell left'), findsNothing);
       await tapPill(t, 'Bold');
       expect(

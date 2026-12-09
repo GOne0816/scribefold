@@ -303,12 +303,14 @@ void main() {
           of: find.byType(FormattingToolbar),
           matching: find.byType(NexaAnimatedSize),
         );
-        for (final control in ['Block type', 'Back to tools']) {
+        for (final control in ['Add content to note', 'Back to tools']) {
           await tester.tap(find.byTooltip(control));
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 16));
           final next = find.byTooltip(
-            control == 'Block type' ? 'Back to tools' : 'Block type',
+            control == 'Add content to note'
+                ? 'Back to tools'
+                : 'Add content to note',
           );
           final clip = tester.getRect(capsule);
           final button = tester.getRect(next);

@@ -2,19 +2,25 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_quill/flutter_quill.dart' as q;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:scribefold/main.dart';
+import 'package:scribefold/app/theme.dart';
+import 'package:scribefold/features/notes/presentation/formatting_toolbar.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
+import 'package:scribefold/features/notes/presentation/document_find_highlights.dart';
 import 'package:scribefold/features/notes/presentation/note_card.dart';
 import 'package:scribefold/features/notes/presentation/note_editor.dart';
 import 'package:scribefold/features/notes/presentation/search_highlight.dart';
 import 'package:scribefold/features/settings/preferences.dart';
+import 'package:scribefold/features/security/application/vault_crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'fixed_time.dart';
 import 'ui_test.dart' show MemoryLocalStore;
+import 'vault_fixture.dart' show FixtureVaultCrypto;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -42,6 +48,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         localStoreProvider.overrideWithValue(MemoryLocalStore()),
+        vaultCryptoProvider.overrideWithValue(FixtureVaultCrypto()),
         preferencesProvider.overrideWithValue(
           await SharedPreferences.getInstance(),
         ),
@@ -149,10 +156,246 @@ void main() {
     description: 'note card $id',
   );
 
+  testWidgetsAtFixedTime(
+    'Home return keeps the search and position after editing with the keyboard',
+    (tester) async {
+      for (var i = 0; i < 24; i++) {
+        await notes.put(
+          Note(
+            id: 'return-$i',
+            title: 'Reading record $i',
+            blocks: [
+              NoteBlock.text('Nebula note body with a shared reference.'),
+            ],
+          ),
+        );
+      }
+      await launch(tester, size: const Size(360, 770));
+      await search(tester, 'nebula');
+      final home = find.byKey(const ValueKey('home-scroll'));
+      final scroll = tester.widget<CustomScrollView>(home).controller!;
+      scroll.jumpTo(430);
+      await tester.pumpAndSettle();
+      final candidates = tester.widgetList<NoteCard>(
+        find.byType(NoteCard).hitTestable(),
+      );
+      final opened = candidates.firstWhere(
+        (tile) => tester.getCenter(card(tile.note.id)).dy > 80,
+      );
+      final before = scroll.offset;
+      await tester.tap(card(opened.note.id));
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsOneWidget);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Back'));
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(before, 1));
+      expect(card(opened.note.id).hitTestable(), findsOneWidget);
+      scroll.jumpTo(0);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('search')))
+            .controller!
+            .text,
+        'nebula',
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   List<String> visibleIds(WidgetTester tester) => tester
       .widgetList<NoteCard>(find.byType(NoteCard))
       .map((card) => card.note.id)
       .toList();
+  testWidgetsAtFixedTime(
+    'Insert matches New note dimensions and keeps its tonal color',
+    (tester) async {
+      await container.read(accentColorProvider.notifier).set('pink');
+      await launch(tester, size: const Size(320, 760), scale: 1.3);
+      final hint = find.byKey(const ValueKey('new-note-hint'));
+      final hintBubble = find.ancestor(
+        of: hint,
+        matching: find.byType(IgnorePointer),
+      );
+      final newNote = find.byTooltip('Create a note');
+      final create = find.byType(FloatingActionButton);
+      expect(hint, findsOneWidget);
+      final hintText = tester.widget<Text>(find.text('Start your first note'));
+      expect(hintText.style!.color!.a, closeTo(.80, .01));
+      expect(
+        tester
+            .widgetList<IgnorePointer>(hintBubble)
+            .any((pointer) => pointer.ignoring),
+        isTrue,
+      );
+      expect(
+        tester.getRect(hint).bottom,
+        lessThan(tester.getRect(newNote).top),
+      );
+      final homeSize = tester.getSize(create);
+      final homeRight = tester.getRect(create).right;
+      final homeStyle = Theme.of(tester.element(create))
+          .floatingActionButtonTheme;
+      final homeLabel = find.descendant(
+        of: create,
+        matching: find.text('New note'),
+      );
+      final homeFontSize = DefaultTextStyle.of(tester.element(homeLabel))
+          .style
+          .fontSize;
+      expect(
+        find.descendant(
+          of: create,
+          matching: find.byIcon(Icons.edit_note_rounded),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(newNote);
+      await tester.pumpAndSettle();
+      expect(find.byType(NoteEditor), findsOneWidget);
+      final block = find.byKey(const ValueKey('pill-add'));
+      final insert = find.descendant(
+        of: block,
+        matching: find.byType(FloatingActionButton),
+      );
+      final insertLabel = find.descendant(
+        of: insert,
+        matching: find.text('Insert'),
+      );
+      expect(insertLabel, findsOneWidget);
+      expect(
+        tester.widget<Text>(insertLabel).style?.fontSize,
+        homeFontSize! + 2,
+      );
+      expect(tester.getRect(insert).right, homeRight);
+      expect(tester.getSize(insert), homeSize);
+      final plus = tester.widget<Icon>(
+        find.descendant(of: insert, matching: find.byIcon(Icons.add_rounded)),
+      );
+      expect(plus.size, 23);
+      expect(
+        tester.widget<Text>(insertLabel).style?.fontWeight,
+        FontWeight.w700,
+      );
+      final theme = Theme.of(tester.element(insert));
+      final colors = theme.colorScheme;
+      final insertButton = tester.widget<FloatingActionButton>(insert);
+      expect(theme.floatingActionButtonTheme.shape, homeStyle.shape);
+      expect(insertButton.foregroundColor, accents['pink']);
+      expect(
+        (tester
+                    .widget<AnimatedContainer>(
+                      find.byKey(const ValueKey('insert-action-surface')),
+                    )
+                    .decoration!
+                as BoxDecoration)
+            .color,
+        Color.alphaBlend(
+          colors.primary.withValues(alpha: .13),
+          colors.surfaceContainer,
+        ),
+      );
+      expect(notes.notes.single.color, 'pink');
+      expect(
+        find.descendant(of: block, matching: find.byIcon(Icons.add_rounded)),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Finish editing'), findsNothing);
+
+      final picker = find.byKey(const ValueKey(PillMenu.types));
+      final surface = find.byKey(const ValueKey('insert-action-surface'));
+      final initial = tester.getRect(surface);
+      await tester.tap(block);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      final entering = tester.getTopLeft(surface);
+      await tester.pumpAndSettle();
+      final open = tester.getTopLeft(surface);
+      expect(entering.dx, greaterThan(open.dx));
+      expect(entering.dy, greaterThan(open.dy));
+      await tester.tap(find.byTooltip('Back to tools'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 45));
+      final closing = tester.getTopLeft(surface);
+      expect(closing.dx, greaterThan(open.dx));
+      expect(closing.dy, greaterThan(open.dy));
+      await tester.pumpAndSettle();
+      expect(picker, findsNothing);
+      expect(tester.getRect(surface), initial);
+      expect(block.hitTestable(), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+      expect(
+        container.read(preferencesProvider).getBool('new_note_hint_seen'),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
+    'Home result highlights the best line and opens at the exact deep occurrence',
+    (tester) async {
+      const line = 'The lunar budget leaves room for one more discovery.';
+      final body = [
+        'Early budget estimate.',
+        for (var i = 0; i < 40; i++)
+          'Observation ${i + 1}. The archive is quiet.',
+        line,
+        'The journal continues.',
+      ].join('\n');
+      final target = NoteBlock.text(body);
+      await notes.put(
+        Note(
+          id: 'long',
+          title: 'Field journal',
+          blocks: [
+            for (var i = 0; i < 18; i++) NoteBlock.text('Field record $i'),
+            target,
+          ],
+        ),
+      );
+      await launch(tester);
+      await search(tester, 'budget lunar');
+      final excerpt = tester.widget<SearchHighlight>(
+        find.byKey(const ValueKey('search-excerpt-long')),
+      );
+      expect(excerpt.text, line);
+      expect(excerpt.query.highlights(excerpt.text), hasLength(2));
+      await tester.tap(card('long'));
+      await tester.pumpAndSettle();
+      final scope = tester.widget<DocumentFindScope>(
+        find.byType(DocumentFindScope),
+      );
+      final match = scope.current!;
+      final index = body.indexOf('lunar');
+      expect(match.blockId, target.id);
+      expect(match.range.start, index);
+      final editor = tester
+          .widgetList<q.QuillEditor>(find.byType(q.QuillEditor))
+          .singleWhere(
+            (e) => e.controller.document.toPlainText().contains(line),
+          );
+      final render = editor.config.editorKey!.currentState!.renderEditor;
+      final local = render.getLocalRectForCaret(
+        TextPosition(offset: index + 1),
+      );
+      expect(render.localToGlobal(local.center).dy, inInclusiveRange(100, 790));
+      expect(editor.focusNode.hasFocus, isFalse);
+      expect(find.byTooltip('Close find'), findsNothing);
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pumpAndSettle();
+      expect(card('long').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final light in [false, true]) {
     testWidgetsAtFixedTime(
       'search ranks results and shows real deep excerpts with subtle highlights ${light ? 'light' : 'dark'}',
@@ -227,6 +470,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(visibleIds(tester), ['deep']);
       await tester.tap(find.widgetWithText(ChoiceChip, 'Tasks'));
+      await tester.pumpAndSettle();
+      expect(visibleIds(tester), isEmpty);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'Pinned'));
       await tester.pumpAndSettle();
       expect(visibleIds(tester), ['label']);
       await search(tester, 'missing');

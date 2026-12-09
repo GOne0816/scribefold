@@ -11,6 +11,16 @@ import 'structured_block_frame.dart';
 /// available width and accessibility text size instead of fixed row heights.
 class NoteTileLayout {
   static const previewBlockLimit = 5;
+  static const titleGap = 8.0;
+  static const titleStyle = TextStyle(
+    fontFamily: 'SpaceGrotesk',
+    fontSize: 17,
+    height: 1.25,
+    fontWeight: FontWeight.w700,
+    letterSpacing: -.3,
+  );
+
+  static double footerGap(bool compact) => compact ? 6 : 8;
   static const unlockIconExtent = 32.0;
   static const unlockGap = 6.0;
   static const unlockTextStyle = TextStyle(
@@ -81,17 +91,12 @@ class NoteTileLayout {
     final title = note.hasCardTitle
         ? textHeight(
             note.displayTitle,
-            const TextStyle(
-              fontFamily: 'SpaceGrotesk',
-              fontSize: 17,
-              height: 1.25,
-              fontWeight: FontWeight.w600,
-            ),
+            titleStyle,
             textWidth - 11 - (note.isPinned ? 20 : 0),
             4,
           )
         : 0.0;
-    final titleGap = title == 0 ? 0.0 : 10.0;
+
     double preview = note.isLocked
         ? unlockIconExtent +
               unlockGap +
@@ -211,9 +216,7 @@ class NoteTileLayout {
             BlockKind.bullet,
             BlockKind.numbered,
           ].contains(block.kind)
-          ? (block.kind == BlockKind.checklist
-                ? BlockListLayout.checkboxGutter(13, scaler)
-                : listLayout.gutter)
+          ? listLayout.gutter
           : 0;
       preview +=
           textHeight(
@@ -232,17 +235,29 @@ class NoteTileLayout {
               ? BlockListLayout.checkboxSpacing(13, scaler) * 2
               : 4);
     }
+    final autoPreview = note.tileSize == TileSize.auto && !note.isLocked;
+    final footer = math.max(
+      autoPreview
+          ? 16
+          : compact
+          ? 18
+          : 28,
+      scaler.scale(16),
+    );
     final fixedHeight =
         (compact ? 20 : 32) +
         title +
-        titleGap +
-        (compact ? 6 : 12) +
-        math.max(compact ? 18 : 28, scaler.scale(16)) +
+        (title == 0 ? 0 : titleGap) +
+        footerGap(compact) +
+        footer +
         (note.taskCount > 0 ? 22 : 0);
     final measured = fixedHeight + preview;
     final minimum = fixedHeight + (note.isLocked ? preview : scaler.scale(20));
     final requested = switch (note.tileSize) {
-      TileSize.auto => measured.clamp(compact ? 84 : 158, 340),
+      TileSize.auto => measured.clamp(
+        note.isLocked ? (compact ? 84 : 158) : (compact ? 72 : 108),
+        340,
+      ),
       TileSize.small => 185.0,
       // Wide changes the span; its height still follows the visible content.
       TileSize.wide => measured.clamp(144, 220),

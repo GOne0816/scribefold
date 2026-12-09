@@ -783,7 +783,7 @@ void main() {
             .focusNode
             .requestFocus();
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Block type'));
+        await tester.tap(find.byTooltip('Add content to note'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Insert'));
         await tester.pumpAndSettle();

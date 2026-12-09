@@ -431,34 +431,28 @@ void main() {
           .where((call) => call.method == 'TextInput.hide')
           .length;
       final toolbar = find.byType(FormattingToolbar);
-      final menus = ['Block type', 'Text formatting', 'Block actions'];
-      for (final menu in menus) {
-        // Position the last line where root fits but an expanded panel would
-        // cover it. The keyboard remains in place as each panel opens.
-        final rootTop = tester.getTopLeft(toolbar).dy;
-        scroll.jumpTo(scroll.offset + caretRect(tester).bottom - rootTop + 30);
-        await tester.pump();
-        expect(caretRect(tester).bottom, closeTo(rootTop - 30, 1));
-        final startingOffset = scroll.offset;
+      // Position the last line where the writing toolbar fits, then open
+      // the block picker and check that the keyboard and selection stay put.
+      final writingTop = tester.getTopLeft(toolbar).dy;
+      scroll.jumpTo(scroll.offset + caretRect(tester).bottom - writingTop + 30);
+      await tester.pump();
+      expect(caretRect(tester).bottom, closeTo(writingTop - 30, 1));
+      final startingOffset = scroll.offset;
 
-        await tester.tap(find.byTooltip(menu));
-        await tester.pump();
-        expect(scroll.offset, closeTo(startingOffset, .5));
-        expect(find.byTooltip('Back to tools'), findsOneWidget, reason: menu);
-        // Lay out extra tail space, then let the post-frame ticker start.
-        await tester.pump();
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 64));
-        final movingOffset = scroll.offset;
-        expect(movingOffset, greaterThan(startingOffset), reason: menu);
-        expectVisible(tester);
-        await tester.pumpAndSettle();
-        expect(scroll.offset, greaterThan(movingOffset));
-        expectVisible(tester);
-        expect(editor.controller.selection, selection);
-
-        if (menu != menus.last) await tapPill(tester, 'Back to tools');
-      }
+      await tester.tap(find.byTooltip('Add content to note'));
+      await tester.pump();
+      expect(scroll.offset, closeTo(startingOffset, .5));
+      expect(find.byTooltip('Back to tools'), findsOneWidget);
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 64));
+      final movingOffset = scroll.offset;
+      expect(movingOffset, greaterThan(startingOffset));
+      expectVisible(tester);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, greaterThan(movingOffset));
+      expectVisible(tester);
+      expect(editor.controller.selection, selection);
       expect(
         tester.testTextInput.log
             .where((call) => call.method == 'TextInput.hide')
@@ -470,21 +464,21 @@ void main() {
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
       expect(find.byTooltip('Back to tools'), findsNothing);
-      expect(find.byTooltip('Block type'), findsOneWidget);
+      expect(find.byTooltip('Add content to note'), findsOneWidget);
       expect(editor.focusNode.hasFocus, isFalse);
       expect(scroll.offset, closeTo(revealedOffset, .5));
 
       editor.focusNode.requestFocus();
       tester.view.viewInsets = const FakeViewPadding(bottom: 340);
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Block type'), findsOneWidget);
+      expect(find.byTooltip('Add content to note'), findsOneWidget);
       expectVisible(tester);
 
       final rootTop = tester.getTopLeft(toolbar).dy;
       scroll.jumpTo(scroll.offset + caretRect(tester).bottom - rootTop + 30);
       await tester.pump();
       final beforeClose = scroll.offset;
-      await tester.tap(find.byTooltip('Text formatting'));
+      await tester.tap(find.byTooltip('Add content to note'));
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 64));
@@ -497,7 +491,7 @@ void main() {
       tester.view.viewInsets = FakeViewPadding.zero;
       await tester.pumpAndSettle();
       expect(scroll.offset, closeTo(interruptedOffset, .5));
-      expect(find.byTooltip('Block type'), findsOneWidget);
+      expect(find.byTooltip('Add content to note'), findsOneWidget);
     },
   );
 

@@ -66,6 +66,179 @@ void main() {
   Future<void> command(WidgetTester tester, String tooltip) =>
       tapPill(tester, tooltip);
   androidWidgets(
+    'long note outline tracks the reading section and jumps to a lazy heading',
+    (tester) async {
+      final opening = NoteBlock.text('Opening', kind: BlockKind.heading1);
+      final subsection = NoteBlock.text('Background', kind: BlockKind.heading2);
+      final detail = NoteBlock.text('Small details', kind: BlockKind.heading3);
+      final destination = NoteBlock.text(
+        'Far section',
+        kind: BlockKind.heading1,
+      );
+      await open(
+        tester,
+        Note(
+          title: 'Outline test',
+          blocks: [
+            opening,
+            subsection,
+            detail,
+            for (var i = 0; i < 55; i++)
+              NoteBlock.text('A complete short paragraph $i.'),
+            destination,
+            for (var i = 0; i < 4; i++) NoteBlock.text('More reading $i.'),
+          ],
+        ),
+      );
+
+      Future<void> outline() async {
+        await tester.tap(find.byTooltip('Note options'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Note outline'));
+        await tester.pumpAndSettle();
+      }
+
+      Finder heading(NoteBlock block) =>
+          find.byKey(ValueKey('outline-heading-${block.id}'));
+      await outline();
+      expect(tester.widget<ListTile>(heading(opening)).selected, true);
+      for (final (parent, child) in [
+        (opening, subsection),
+        (subsection, detail),
+      ]) {
+        expect(
+          tester
+              .getTopLeft(
+                find.descendant(
+                  of: heading(child),
+                  matching: find.byType(Text),
+                ),
+              )
+              .dx,
+          greaterThan(
+            tester
+                .getTopLeft(
+                  find.descendant(
+                    of: heading(parent),
+                    matching: find.byType(Text),
+                  ),
+                )
+                .dx,
+          ),
+        );
+      }
+      await tester.tap(heading(destination));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(ValueKey('block-surface-${destination.id}')).hitTestable(),
+        findsOneWidget,
+      );
+      await outline();
+      expect(tester.widget<ListTile>(heading(destination)).selected, true);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  androidWidgets('toolbar follows writing, selected text and selected blocks', (
+    tester,
+  ) async {
+    final note = Note(
+      title: 'Contextual toolbar',
+      blocks: [
+        NoteBlock.text('First paragraph'),
+        NoteBlock.text('Nested detail', depth: 1),
+        NoteBlock.text('Second paragraph'),
+        NoteBlock.text('Third paragraph'),
+      ],
+    );
+    await open(tester, note);
+    tester.view.physicalSize = const Size(320, 760);
+    await tester.pumpAndSettle();
+
+    Finder tool(String label) => find.byTooltip(label);
+    Future<void> press(String label) async {
+      expect(tool(label).hitTestable(), findsOneWidget, reason: label);
+      await tester.tap(tool(label));
+      await tester.pumpAndSettle();
+    }
+
+    expect(tool('Add content to note'), findsOneWidget);
+    expect(tool('Finish editing'), findsNothing);
+    expect(tool('Text formatting'), findsNothing);
+    expect(tool('Block actions'), findsNothing);
+
+    final field = editor(tester, 0);
+    field.focusNode.requestFocus();
+    await tester.pumpAndSettle();
+    field.controller.updateSelection(
+      const TextSelection(baseOffset: 1, extentOffset: 6),
+      q.ChangeSource.local,
+    );
+    tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+    await tester.pumpAndSettle();
+    expect(tool('Add content to note'), findsNothing);
+    for (final name in ['Italic', 'Highlight', 'Link']) {
+      expect(tool(name).hitTestable(), findsOneWidget, reason: name);
+    }
+    await press('Bold');
+    expect(
+      field.controller.getSelectionStyle().attributes['bold']?.value,
+      true,
+    );
+    expect(field.focusNode.hasFocus, true);
+    expect(field.controller.selection.isCollapsed, false);
+    await press('Finish editing');
+    tester.view.viewInsets = const FakeViewPadding();
+    await tester.pumpAndSettle();
+    expect(tool('Add content to note'), findsOneWidget);
+
+    Future<void> hold(String id) async {
+      final target = find.byKey(ValueKey('block-surface-$id'));
+      final gesture = await tester.startGesture(tester.getCenter(target));
+      await tester.pump(const Duration(milliseconds: 700));
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    await hold(note.blocks.first.id);
+    expect(tool('Bold'), findsNothing);
+    expect(tool('Add content to note'), findsNothing);
+    await press('Move block');
+    await press('Move block down');
+    expect(container.read(notesProvider).single.blocks.map((b) => b.text), [
+      'Second paragraph',
+      'First paragraph',
+      'Nested detail',
+      'Third paragraph',
+    ]);
+    await press('Back to tools');
+    await press('Duplicate block');
+    final copied = container.read(notesProvider).single.blocks;
+    expect(copied.map((b) => b.text), [
+      'Second paragraph',
+      'First paragraph',
+      'Nested detail',
+      'First paragraph',
+      'Nested detail',
+      'Third paragraph',
+    ]);
+    expect(copied[3].id, isNot(copied[1].id));
+    expect(copied[4].id, isNot(copied[2].id));
+    expect(copied[3].delta, copied[1].delta);
+    expect(copied[4].depth, 1);
+    await press('Finish editing');
+
+    await hold(copied.first.id);
+    await press('Merge blocks');
+    await press('Merge with next block');
+    expect(
+      container.read(notesProvider).single.blocks.first.text,
+      'Second paragraph\nFirst paragraph',
+    );
+    expect(tool('Add content to note'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+  androidWidgets(
     'hold surface drags without grips, single tap enables text selection',
     (tester) async {
       final note = Note(
@@ -263,7 +436,7 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 300);
       await tester.pumpAndSettle();
       final height = tester.getSize(find.byType(CustomScrollView)).height;
-      await command(tester, 'Block type');
+      await command(tester, 'Add content to note');
 
       expect(
         tester.getSize(find.byType(CustomScrollView)).height,
@@ -314,7 +487,7 @@ void main() {
         1,
         0,
       ]);
-      await command(tester, 'Block type');
+      await command(tester, 'Add content to note');
       await tapPill(tester, 'Bullet list');
       await tester.pumpAndSettle();
       expect(
@@ -365,7 +538,7 @@ void main() {
       ]);
       expect(blocks.map((b) => b.depth), [0, 1, 0, 0]);
       await command(tester, 'Indent block');
-      await command(tester, 'Block type');
+      await command(tester, 'Add content to note');
       await tapPill(tester, 'Bullet list');
       await tester.pumpAndSettle();
       final empty = editor(tester, 2);
@@ -404,16 +577,14 @@ void main() {
           .where((c) => c.method == 'TextInput.hide')
           .length;
       final height = tester.getSize(find.byType(FormattingToolbar)).height;
-      await tapPill(tester, 'Block type');
-      expect(find.byTooltip('Text formatting'), findsNothing);
-      expect(find.byTooltip('Back to tools'), findsOneWidget);
-      await tapPill(tester, 'Back to tools');
+      expect(find.byTooltip('Add content to note'), findsNothing);
+      expect(find.byTooltip('Bold').hitTestable(), findsOneWidget);
       await tapPill(tester, 'Text formatting');
       final formatHeight = tester
           .getSize(find.byType(FormattingToolbar))
           .height;
       expect(formatHeight, greaterThan(height));
-      expect(find.byTooltip('Block type'), findsNothing);
+      expect(find.byTooltip('Add content to note'), findsNothing);
       for (final name in [
         'Bold',
         'Italic',
@@ -489,7 +660,10 @@ void main() {
       await tester.scrollUntilVisible(
         calendar,
         64,
-        scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
+        scrollable: find.descendant(
+          of: list,
+          matching: find.byType(Scrollable),
+        ),
       );
       expect(calendar.hitTestable(), findsOneWidget);
 
@@ -698,12 +872,12 @@ void main() {
       final before = tester.getRect(plus);
       final rail = find.byKey(const ValueKey('pill-root'));
       expect(
-        find.descendant(of: pill, matching: find.text('Block')),
+        find.descendant(of: pill, matching: find.text('Insert')),
         findsOneWidget,
       );
       expect(find.byTooltip('Delete block'), findsNothing);
       expect(find.byTooltip('Layout and spacing'), findsNothing);
-      expect(find.byTooltip('Block actions'), findsOneWidget);
+      expect(find.byTooltip('Block actions'), findsNothing);
       expect(find.byTooltip('Move block up'), findsNothing);
       expect(find.byTooltip('More spacing'), findsNothing);
       for (final dx in [-650.0, 650.0, -650.0]) {
@@ -741,7 +915,7 @@ void main() {
       );
       await open(tester, note);
       // Opening an existing note before focusing any block defaults to Text.
-      await tapPill(tester, 'Block type');
+      await tapPill(tester, 'Add content to note');
       expect(find.byTooltip('Text'), findsOneWidget);
       expect(find.byTooltip('Add text block'), findsNothing);
       expect(

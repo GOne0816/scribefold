@@ -32,7 +32,7 @@ const helpGuides = [
       ),
       (
         title: 'Use the pill',
-        body: '+ chooses a block type. The A button opens text styles: bold, italic, underline, links, highlight and inline code. Common tools keep their place when you select another block. Hold an icon to see its name; a thin scroll indicator shows when more tools are available.',
+        body: 'Insert opens the block picker. The A button opens text styles: bold, italic, underline, links, highlight and inline code. Common tools keep their place when you select another block. Hold an icon to see its name; a thin scroll indicator shows when more tools are available.',
       ),
       (
         title: 'Enter once, or twice',

@@ -7,6 +7,7 @@ import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/calendar_entry.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
 import 'package:scribefold/features/notes/domain/note_calendar.dart';
+import 'package:scribefold/features/notes/presentation/library_sheet_frame.dart';
 import 'package:scribefold/features/notes/presentation/note_editor.dart';
 import 'package:scribefold/features/reminders/application/reminder_service.dart';
 import 'package:scribefold/features/reminders/domain/note_reminder.dart';
@@ -117,6 +118,15 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Reminders'));
       await t.pumpAndSettle();
+      final sheet = find.byType(LibrarySheetFrame);
+      Finder scheduled(String title) =>
+          find.descendant(of: sheet, matching: find.text(title));
+      expect(t.getSize(sheet).height, lessThan(160));
+      expect(scheduled('No reminders scheduled'), findsOneWidget);
+      expect(scheduled('Final exam'), findsNothing);
+      await t.tap(find.byTooltip('Add reminder'));
+      await t.pumpAndSettle();
+      expect(find.text('Final exam'), findsWidgets);
       await t.tap(find.text('This note'));
       await t.pumpAndSettle();
       reminders.allow = false;
@@ -136,8 +146,11 @@ void main() {
         'body': 'Note reminder',
       });
 
-      await t.tap(find.text('Final exam').last);
+      expect(scheduled('This note'), findsOneWidget);
+      expect(scheduled('Final exam'), findsNothing);
+      await t.tap(find.byTooltip('Add reminder'));
       await t.pumpAndSettle();
+      expect(find.text('Set reminder'), findsOneWidget);
       await t.tap(find.widgetWithText(FilledButton, 'Save'));
       await t.pumpAndSettle();
       expect(
@@ -148,11 +161,19 @@ void main() {
         'title': 'Final exam',
         'body': 'Exam schedule · Calendar · Nov 9, 2026',
       });
+      expect(scheduled('Final exam'), findsOneWidget);
+      expect(t.getSize(sheet).height, lessThan(230));
+      await t.tap(scheduled('Final exam'));
+      await t.pumpAndSettle();
+      expect(find.text('Edit reminder'), findsOneWidget);
+      await t.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await t.pumpAndSettle();
       reminders.records.remove('calendar/exam');
       reminders.onSchedulesChanged!();
       await t.pumpAndSettle();
 
-      await t.tap(find.text('Final exam').last);
+      expect(scheduled('Final exam'), findsNothing);
+      await t.tap(find.byTooltip('Add reminder'));
       await t.pumpAndSettle();
       expect(find.text('Set reminder'), findsOneWidget);
       expect(find.widgetWithText(TextButton, 'Remove'), findsNothing);

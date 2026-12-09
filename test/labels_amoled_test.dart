@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:scribefold/app/theme.dart';
+import 'package:scribefold/features/notes/presentation/note_card.dart';
 import 'package:scribefold/main.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
@@ -214,7 +215,9 @@ void main() {
       await tester.tap(find.text(b.title));
       await tester.pumpAndSettle();
       expect(find.byType(NoteLabelsSheet), findsNothing);
-      await tester.tap(find.byTooltip('Labels'));
+      await tester.tap(find.byTooltip('More selection actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Labels'));
       await tester.pumpAndSettle();
       expect(
         tester
@@ -370,6 +373,7 @@ void main() {
       final note = Note(
         title: 'An open space',
         color: 'cyan',
+        labels: const ['ideas'],
         blocks: [NoteBlock.text('A quieter canvas.')],
       );
       await launch(tester, [note]);
@@ -393,6 +397,23 @@ void main() {
           Theme.of(tester.element(find.byType(HomeScreen)))
               .scaffoldBackgroundColor;
       expect(canvas(), Colors.black);
+      final card = find.byType(NoteCard);
+      final surface = tester.widget<Material>(
+        find.descendant(of: card, matching: find.byType(Material)).first,
+      );
+      expect(surface.color, const Color(0xff18181b));
+      final title = tester.widget<Text>(
+        find.descendant(of: card, matching: find.text(note.title)),
+      );
+      final footer = tester.widget<Text>(
+        find.descendant(of: card, matching: find.text('# ideas')),
+      );
+      expect(title.style!.fontWeight, FontWeight.w700);
+      expect(title.style!.fontSize!, greaterThan(footer.style!.fontSize!));
+      expect(
+        title.style!.color!.computeLuminance(),
+        greaterThan(footer.style!.color!.computeLuminance()),
+      );
       await expectLater(
         find.byKey(const ValueKey('labels-capture')),
         matchesGoldenFile('goldens/home-amoled.png'),
@@ -411,6 +432,21 @@ void main() {
         editor.config.customStyles!.paragraph!.style.color,
         nexaTheme(Brightness.dark).colorScheme.onSurface,
       );
+      final centers = <double>{};
+      for (final tooltip in [
+        'Back',
+        'Undo',
+        'Redo',
+        'Share note',
+        'Note options',
+      ]) {
+        final control = find.byTooltip(tooltip);
+        expect(tester.getSize(control), const Size(44, 44));
+        final icon = find.descendant(of: control, matching: find.byType(Icon));
+        expect(tester.getSize(icon), const Size(20, 20));
+        centers.add(tester.getCenter(control).dy);
+      }
+      expect(centers, hasLength(1));
       await expectLater(
         find.byKey(const ValueKey('labels-capture')),
         matchesGoldenFile('goldens/editor-amoled.png'),

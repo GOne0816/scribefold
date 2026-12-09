@@ -199,7 +199,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Second selection'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Lock notes'));
+      await tester.tap(find.byTooltip('More selection actions'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Lock notes'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('master-pin-input')),
@@ -511,7 +513,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Create master lock'));
       await settleIO(tester);
       expect(container.read(notesProvider).single.isLocked, true);
-      expect(find.text('Encrypted · Local'), findsOneWidget);
+      expect(find.text('Encrypted'), findsOneWidget);
       await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       await tester.runAsync(
@@ -721,8 +723,13 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.byTooltip('Lock notes'), findsNothing);
-        expect(find.byTooltip('Labels'), findsNothing);
+        await tester.tap(find.byTooltip('More selection actions'));
+        await tester.pumpAndSettle();
+        expect(find.text('Lock notes'), findsNothing);
+        expect(find.text('Labels'), findsNothing);
+        expect(find.text('Resize cards'), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
         await tester.tap(find.byTooltip('Unarchive'));
         await tester.pumpAndSettle();
         expect(

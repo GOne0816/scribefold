@@ -10,6 +10,8 @@ import 'package:scribefold/features/settings/preferences.dart';
 
 import 'ui_test.dart' show MemoryLocalStore;
 
+import 'fixed_time.dart';
+
 void main() {
   for (final kind in [
     BlockKind.paragraph,
@@ -85,12 +87,11 @@ void main() {
         final editor = editors[previous ? 1 : 0];
         editor.focusNode.requestFocus();
         editor.controller.updateSelection(
-          const TextSelection(baseOffset: 1, extentOffset: 3),
+          const TextSelection.collapsed(offset: 2),
           q.ChangeSource.local,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Block actions'));
-        await tester.pumpAndSettle();
+        await tapPill(tester, 'Block actions');
         await tester.tap(find.byTooltip('Merge blocks'));
         await tester.pumpAndSettle();
 

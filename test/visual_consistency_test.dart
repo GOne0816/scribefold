@@ -241,9 +241,24 @@ void main() {
         await tester.tap(options);
         await tester.pumpAndSettle();
         expect(find.byType(PopupMenuDivider), findsNWidgets(2));
+        final grid = find.byKey(const ValueKey('note-options-shortcuts'));
+        expect(grid, findsOneWidget);
+        final findNote = tester.getCenter(find.text('Find in note'));
+        final labels = tester.getCenter(find.text('Edit labels'));
+        final reminders = tester.getCenter(find.text('Reminders'));
+        final backlinks = tester.getCenter(find.text('Backlinks'));
+        expect(findNote.dy, labels.dy);
+        expect(reminders.dy, backlinks.dy);
+        expect(reminders.dx, findNote.dx);
+        expect(backlinks.dx, labels.dx);
+        expect(reminders.dy, greaterThan(findNote.dy));
         expect(
-          tester.getTopLeft(find.text('Find in note')).dy,
+          tester.getTopLeft(grid).dy,
           greaterThan(tester.getBottomLeft(options).dy),
+        );
+        expect(
+          tester.getTopLeft(find.text('Version history')).dy,
+          greaterThan(tester.getBottomLeft(grid).dy),
         );
         expect(
           tester.getTopLeft(find.text('Version history')).dy,
@@ -270,6 +285,66 @@ void main() {
       },
     );
   }
+  testWidgetsAtFixedTime(
+    'editor keeps routine sync quiet and exposes errors with retry',
+    (tester) async {
+      const message = 'The cloud connection was interrupted.';
+      await container
+          .read(notesProvider.notifier)
+          .put(
+            Note(
+              title: 'A quiet editor',
+              labels: ['Studio'],
+              blocks: [NoteBlock.text('This is still saved locally.')],
+            ),
+          );
+      await launch(tester, app: true);
+      await tester.tap(find.text('A quiet editor'));
+      await tester.pumpAndSettle();
+
+      tester.view.physicalSize = const Size(320, 720);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final phase in [
+        SyncPhase.syncing,
+        SyncPhase.synced,
+        SyncPhase.offline,
+      ]) {
+        account.show(AccountState(phase: phase));
+        await tester.pump();
+        expect(find.text('Saved'), findsOneWidget);
+        expect(find.textContaining('Saved ·'), findsNothing);
+        expect(find.text('Sync issue'), findsNothing);
+      }
+
+      final title = find.byKey(const ValueKey('note-title'));
+      final timestamp = find.byKey(const ValueKey('note-timestamps'));
+      final label = find.text('# Studio');
+      expect(
+        tester.getTopLeft(timestamp).dy - tester.getBottomLeft(title).dy,
+        8,
+      );
+      expect(
+        tester.getTopLeft(label).dy,
+        greaterThan(tester.getBottomLeft(timestamp).dy),
+      );
+
+      account.show(
+        const AccountState(phase: SyncPhase.error, message: message),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Sync issue'));
+      await tester.pumpAndSettle();
+      expect(find.text(message), findsOneWidget);
+      await tester.tap(find.text('Retry sync'));
+      await tester.pumpAndSettle();
+      expect(account.retries, 1);
+      expect(find.text('Saved'), findsOneWidget);
+      expect(find.text('Sync issue'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgetsAtFixedTime(
     'offline settings expose Retry sync and disable duplicate retry while connecting',
     (tester) async {

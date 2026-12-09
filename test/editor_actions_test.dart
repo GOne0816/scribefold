@@ -700,6 +700,59 @@ void main() {
   );
 
   testWidgetsAtFixedTime(
+    'reading layout separates heading levels and aligns mixed nested markers',
+    (tester) async {
+      final parent = NoteBlock.text(
+        'Numbered parent',
+        kind: BlockKind.numbered,
+      );
+      final task = NoteBlock.text(
+        'Nested task',
+        kind: BlockKind.checklist,
+        depth: 1,
+      );
+      final bullet = NoteBlock.text(
+        'Nested bullet',
+        kind: BlockKind.bullet,
+        depth: 1,
+      );
+      final child = NoteBlock.text('Task details', depth: 2);
+      final anchor = NoteBlock.text('Paragraph above sections');
+      final h1 = NoteBlock.text('Major', kind: BlockKind.heading1);
+      final h2 = NoteBlock.text('Subsection', kind: BlockKind.heading2);
+      final h3 = NoteBlock.text('Small section', kind: BlockKind.heading3);
+      final b1 = NoteBlock.text('After major');
+      final b2 = NoteBlock.text('After subsection');
+      final b3 = NoteBlock.text('After small section');
+      await open(
+        tester,
+        Note(
+          title: 'Reading hierarchy',
+          blocks: [parent, bullet, task, child, anchor, h1, b1, h2, b2, h3, b3],
+        ),
+      );
+      Finder textOf(NoteBlock block) => find.descendant(
+        of: find.byKey(ValueKey(block.id)),
+        matching: find.byType(q.QuillEditor),
+      );
+      double left(NoteBlock block) => tester.getTopLeft(textOf(block)).dx;
+      expect(left(bullet), greaterThan(left(parent)));
+      expect(left(task), closeTo(left(bullet), .5));
+      expect(left(child), closeTo(left(task), .5));
+
+      Finder surface(NoteBlock block) =>
+          find.byKey(ValueKey('block-surface-${block.id}'));
+      double gap(NoteBlock previous, NoteBlock next) =>
+          tester.getTopLeft(surface(next)).dy -
+          tester.getBottomLeft(surface(previous)).dy;
+      expect(gap(anchor, h1), greaterThan(gap(b1, h2)));
+      expect(gap(b1, h2), greaterThan(gap(b2, h3)));
+      expect(gap(h1, b1), lessThan(gap(anchor, h1)));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgetsAtFixedTime(
     'compact headers and plain checkbox rows align with their content',
     (tester) async {
       final task = NoteBlock.text('A simple task', kind: BlockKind.checklist);
@@ -1347,8 +1400,9 @@ void main() {
       for (final color in ['mint', 'peach', 'coral', 'slate']) {
         await tester.longPress(find.text(note.title));
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.byTooltip('Accent color'));
-        await tester.tap(find.byTooltip('Accent color'));
+        await tester.tap(find.byTooltip('More selection actions'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Accent color'));
         await tester.pumpAndSettle();
         final swatch = find.byTooltip('${accentNames[color]} accent');
         await tester.ensureVisible(swatch);
@@ -1478,16 +1532,13 @@ void main() {
       expect(find.byTooltip('Copy and paste'), findsOneWidget);
       await tester.tap(find.byTooltip('Back to tools'));
       await tester.pumpAndSettle();
-      final bounds = tester
-          .getRect(find.byKey(const ValueKey('pill-add')))
-          .expandToInclude(tester.getRect(find.byTooltip('Finish editing')));
-      for (final name in ['Text formatting', 'Block actions']) {
-        expect(bounds.contains(tester.getCenter(find.byTooltip(name))), true);
-        expect(
-          tester.getSize(find.byTooltip(name)).width,
-          greaterThanOrEqualTo(48),
-        );
-      }
+      expect(
+        find.byTooltip('Add content to note').hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.byTooltip('Finish editing').hitTestable(), findsOneWidget);
+      expect(find.byTooltip('Text formatting'), findsNothing);
+      expect(find.byTooltip('Block actions'), findsNothing);
       expect(find.byTooltip('Move block up'), findsNothing);
       await tapPill(tester, 'Block actions');
       expect(find.byTooltip('Move block up'), findsOneWidget);
@@ -1656,8 +1707,6 @@ void main() {
             q.ChangeSource.local,
           );
           e.focusNode.requestFocus();
-          await tester.pumpAndSettle();
-          await tester.tap(find.byTooltip('Text formatting'));
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Bold'));
           await tester.pumpAndSettle();

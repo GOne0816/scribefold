@@ -6,15 +6,13 @@ import '../../../app/visuals.dart';
 import '../../notes/application/notes_controller.dart';
 import '../../notes/domain/note.dart';
 import '../../notes/presentation/library_sheet_frame.dart';
+import '../../notes/presentation/note_sheet_frame.dart';
 import '../application/reminder_service.dart';
 import '../domain/note_reminder.dart';
 
 Future<void> showNoteReminders(BuildContext context, Note note, String owner) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      useSafeArea: true,
-      isScrollControlled: true,
+    showEditorNoteSheet<void>(
+      context,
       builder: (_) => _RemindersSheet(note: note, owner: owner),
     );
 
@@ -54,90 +52,144 @@ class _RemindersSheetState extends ConsumerState<_RemindersSheet> {
     });
   }
 
+  Future<void> _editTarget(ReminderTarget target) async {
+    await editReminder(context, widget.owner, widget.note.id, target);
+    _refresh();
+  }
+
+  Widget _addButton(BuildContext context, List<ReminderTarget> available) {
+    final color = Theme.of(context).colorScheme.primary;
+    if (available.length < 2) {
+      return IconButton(
+        tooltip: 'Add reminder',
+        icon: const Icon(Icons.add_rounded, size: NexaUi.iconSize),
+        color: color,
+        onPressed: available.isEmpty
+            ? null
+            : () => _editTarget(available.single),
+      );
+    }
+    final date = MaterialLocalizations.of(context);
+    return PopupMenuButton<ReminderTarget>(
+      tooltip: 'Add reminder',
+      icon: Icon(Icons.add_rounded, size: NexaUi.iconSize, color: color),
+      position: PopupMenuPosition.under,
+      onSelected: _editTarget,
+      itemBuilder: (_) => [
+        for (final target in available)
+          PopupMenuItem(
+            value: target,
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              horizontalTitleGap: 10,
+              leading: Icon(_targetIcon(target), size: 18),
+              title: Text(
+                target.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: target.date == null
+                  ? null
+                  : Text(date.formatMediumDate(target.date!)),
+            ),
+          ),
+      ],
+    );
+  }
+
+  IconData _targetIcon(ReminderTarget target) =>
+      target.id.isEmpty ? Icons.description_outlined : Icons.event_outlined;
+
   @override
   Widget build(BuildContext context) {
-    ref.listen(notesProvider, (_, _) {
-      if (ref.read(notesProvider.notifier).owner != widget.owner) {
-        closeWorkspaceSheet(context);
-      }
-    });
+    final live = ref.watch(
+      notesProvider.select(
+        (notes) => notes.where((note) => note.id == widget.note.id).firstOrNull,
+      ),
+    );
+    if (ref.read(notesProvider.notifier).owner != widget.owner ||
+        live == null ||
+        live.isDeleted ||
+        live.isPurged) {
+      closeWorkspaceSheet(context);
+      return const SizedBox.shrink();
+    }
     ref.listen(reminderRevisionProvider, (_, _) => _refresh());
-    final targets = [
-      ReminderTarget.note,
-      ...calendarReminderTargets(widget.note),
-    ];
-    return LibrarySheetFrame(
-      heightFraction: .62,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          NexaSheetHeader(
-            title: 'Reminders',
-            subtitle: 'On this device',
-            leadingIcon: Icons.notifications_none_rounded,
-            closeLabel: 'Close reminders',
-            onClose: () => Navigator.pop(context),
-          ),
-          Expanded(
-            child: FutureBuilder<List<NoteReminder>>(
-              future: items,
-              builder: (context, snapshot) {
-                if (snapshot.hasError) {
-                  return Center(
-                    child: TextButton(
-                      onPressed: _refresh,
-                      child: const Text('Could not load. Retry'),
-                    ),
-                  );
-                }
-                if (!snapshot.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final reminders = {
-                  for (final item in snapshot.data!) item.item: item,
-                };
-                return ListView.builder(
-                  itemCount: targets.length,
-                  itemBuilder: (context, index) {
-                    final target = targets[index];
-                    final reminder = reminders[target.id];
-                    return ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        target.id.isEmpty
-                            ? Icons.description_outlined
-                            : Icons.event_outlined,
-                      ),
-                      title: Text(target.title),
-                      subtitle: Text(
-                        reminder == null
-                            ? (target.date == null
-                                  ? 'Add reminder'
-                                  : 'Add reminder · ${MaterialLocalizations.of(context).formatMediumDate(target.date!)}')
-                            : _when(context, reminder.when),
-                      ),
-                      trailing: Icon(
-                        reminder == null
-                            ? Icons.add_rounded
-                            : Icons.edit_outlined,
-                      ),
-                      onTap: () async {
-                        await editReminder(
-                          context,
-                          widget.owner,
-                          widget.note.id,
-                          target,
-                        );
-                        _refresh();
-                      },
-                    );
-                  },
+    final targets = {
+      ReminderTarget.note.id: ReminderTarget.note,
+      for (final item in calendarReminderTargets(
+        live.isLocked ? widget.note : live,
+      ))
+        item.id: item,
+    };
+    return FutureBuilder<List<NoteReminder>>(
+      future: items,
+      builder: (context, snapshot) {
+        final reminders =
+            (snapshot.data ?? const <NoteReminder>[])
+                .where((item) => targets.containsKey(item.item))
+                .toList()
+              ..sort((a, b) => a.when.compareTo(b.when));
+        final scheduled = reminders.map((item) => item.item).toSet();
+        final choices = [
+          if (snapshot.hasData)
+            for (final entry in targets.entries)
+              if (!scheduled.contains(entry.key)) entry.value,
+        ];
+        return NoteSheetFrame(
+          title: 'Reminders',
+          icon: Icons.notifications_none_rounded,
+          headerAction: _addButton(context, choices),
+          closeLabel: 'Close reminders',
+          body: switch (snapshot) {
+            _ when snapshot.hasError => Align(
+              heightFactor: 1,
+              child: TextButton(
+                onPressed: _refresh,
+                child: const Text('Could not load. Retry'),
+              ),
+            ),
+            _ when !snapshot.hasData => const SizedBox(
+              height: NoteSheetFrame.rowHeight,
+              child: Center(child: CircularProgressIndicator()),
+            ),
+            _ when reminders.isEmpty => const NoteSheetMessage(
+              'No reminders scheduled',
+            ),
+            _ => ListView.builder(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              primary: false,
+              itemCount: reminders.length,
+              itemBuilder: (context, index) {
+                final reminder = reminders[index];
+                final target = targets[reminder.item]!;
+                return ListTile(
+                  leading: Icon(
+                    _targetIcon(target),
+                    size: NoteSheetFrame.rowIconSize,
+                  ),
+                  title: Text(
+                    target.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: Text(
+                    _when(context, reminder.when),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  trailing: const Icon(
+                    Icons.edit_outlined,
+                    size: NoteSheetFrame.rowIconSize,
+                  ),
+                  onTap: () => _editTarget(target),
                 );
               },
             ),
-          ),
-        ],
-      ),
+          },
+        );
+      },
     );
   }
 }

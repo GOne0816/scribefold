@@ -10,6 +10,8 @@ import 'package:scribefold/features/settings/preferences.dart';
 
 import 'ui_test.dart' show MemoryLocalStore;
 
+import 'fixed_time.dart';
+
 void main() {
   for (final kind in [
     BlockKind.paragraph,
@@ -69,8 +71,13 @@ void main() {
           q.ChangeSource.local,
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Block actions'));
+        expect(find.byTooltip('Split block at cursor'), findsNothing);
+        editor.controller.updateSelection(
+          const TextSelection.collapsed(offset: 1),
+          q.ChangeSource.local,
+        );
         await tester.pumpAndSettle();
+        await tapPill(tester, 'Block actions');
         void disabled() => expect(
           tester
               .widget<TextButton>(
@@ -82,7 +89,6 @@ void main() {
               .onPressed,
           isNull,
         );
-        disabled(); // A range must not be discarded by splitting.
         for (final edge in [1, editor.controller.document.length - 1]) {
           editor.controller.updateSelection(
             TextSelection.collapsed(offset: edge),

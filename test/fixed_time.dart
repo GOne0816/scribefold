@@ -1,4 +1,5 @@
 import 'package:clock/clock.dart';
+import 'package:flutter/material.dart' show SegmentedButton;
 import 'package:flutter_test/flutter_test.dart' as flutter;
 import 'package:scribefold/features/notes/presentation/block_tools.dart';
 
@@ -35,7 +36,12 @@ Future<void> tapPill(
   bool settle = true,
 }) async {
   final parents = <String, String>{
-    for (final name in [...blockNames.values, 'Templates']) name: 'Block type',
+    'Block actions': 'Add content to note',
+    'Text formatting': 'Block actions',
+    'Merge through block': 'Merge blocks',
+    'Paste formatted text': 'Copy and paste',
+    for (final name in [...blockNames.values, 'Templates'])
+      name: 'Add content to note',
     for (final name in [
       'Bold',
       'Italic',
@@ -97,7 +103,12 @@ Future<void> tapPill(
       : BlockTypeGroup.values.where((group) {
           return group.kinds.any((kind) => blockNames[kind] == command);
         }).firstOrNull;
-  final tab = group == null ? null : flutter.find.text(group.label);
+  final tab = group == null
+      ? null
+      : flutter.find.descendant(
+          of: flutter.find.byType(SegmentedButton<BlockTypeGroup>),
+          matching: flutter.find.text(group.label),
+        );
   if (flutter.find.byTooltip(command).evaluate().isEmpty) {
     if (tab == null || tab.evaluate().isEmpty) {
       while (flutter.find.byTooltip('Back to tools').evaluate().isNotEmpty) {

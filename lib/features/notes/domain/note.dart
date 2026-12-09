@@ -31,7 +31,14 @@ enum BlockKind {
   table,
   details,
   calculation,
-  calendar,
+  calendar;
+
+  int? get headingLevel => switch (this) {
+    heading1 => 1,
+    heading2 => 2,
+    heading3 => 3,
+    _ => null,
+  };
 }
 
 enum TileSize { auto, small, wide, tall, large }

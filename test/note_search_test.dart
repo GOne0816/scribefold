@@ -168,9 +168,9 @@ void main() {
     );
     final before = jsonEncode(n.toJson());
     final hit = find([n], 'telescope').single;
-    expect(hit.excerpt, contains('telescope'));
-    expect(hit.excerpt.startsWith('…'), true);
-    expect(hit.excerpt.length, lessThanOrEqualTo(224));
+    expect(hit.excerpt, 'Unique telescope discovery');
+    expect(hit.line?.match.blockId, n.blocks[20].id);
+    expect(hit.line?.match.range.start, 'Unique '.length);
     expect(jsonEncode(n.toJson()), before);
   });
   test('excerpt chooses nearby combined matches instead of a common word at the top', () {

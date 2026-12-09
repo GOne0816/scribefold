@@ -1,3 +1,4 @@
+import 'document_find.dart';
 import 'note.dart';
 import 'search_query.dart';
 
@@ -6,13 +7,21 @@ class NoteSearchHit {
   final int score;
   final String excerpt;
   final String? matchedLabel;
-  const NoteSearchHit(this.note, this.score, this.excerpt, this.matchedLabel);
+  final HomeSearchLine? line;
+  const NoteSearchHit(
+    this.note,
+    this.score,
+    this.excerpt,
+    this.matchedLabel, {
+    this.line,
+  });
 }
 
 class _Entry {
   final Note note;
   final String title, rawBody;
   late final String body;
+  late final DocumentFindIndex document = DocumentFindIndex(note);
   final List<String> labels;
   _Entry(this.note)
     : title = foldSearchText(note.isLocked ? note.displayTitle : note.title),
@@ -75,11 +84,15 @@ class NoteSearchIndex {
       final matchingLabel = (note.isLocked ? <String>[] : note.labels)
           .where((l) => query.terms.any(foldSearchText(l).contains))
           .firstOrNull;
+      final line = !note.isLocked && query.terms.any(entry.body.contains)
+          ? entry.document.homeLine(query)
+          : null;
       return NoteSearchHit(
         note,
         score,
-        searchExcerpt(entry.rawBody, entry.body, query),
+        line?.excerpt ?? searchExcerpt(entry.rawBody, entry.body, query),
         matchingLabel,
+        line: line,
       );
     }).toList();
   }

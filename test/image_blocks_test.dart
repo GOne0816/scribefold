@@ -294,7 +294,7 @@ void main() {
               .opacity,
           .55,
         );
-        expect(find.byTooltip('Text formatting').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('Text formatting'), findsNothing);
         await tester.runAsync(() async {
           await Future<void>.delayed(const Duration(milliseconds: 60));
         });

@@ -139,6 +139,33 @@ class PillMenuTransition extends StatelessWidget {
   );
 }
 
+/// Reveal a small surface diagonally outward from its bottom-right control.
+class NexaAnchorReveal extends StatelessWidget {
+  final Animation<double> animation;
+  final Widget child;
+  const NexaAnchorReveal({
+    super.key,
+    required this.animation,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: animation,
+    child: SlideTransition(
+      position: Tween(
+        begin: const Offset(.065, .13),
+        end: Offset.zero,
+      ).animate(animation),
+      child: ScaleTransition(
+        alignment: Alignment.bottomRight,
+        scale: Tween(begin: .92, end: 1.0).animate(animation),
+        child: child,
+      ),
+    ),
+  );
+}
+
 /// Move one stable, full-size page layer. No scaled glyphs, opacity/saveLayer,
 /// animated typography, shared-element overlay or preview/editor swap.
 class NotePageTransition extends StatelessWidget {
@@ -146,12 +173,14 @@ class NotePageTransition extends StatelessWidget {
   final Color color;
   final String noteId;
   final Widget child;
+  final bool fromCreateButton;
   const NotePageTransition({
     super.key,
     required this.animation,
     required this.color,
     required this.noteId,
     required this.child,
+    this.fromCreateButton = false,
   });
   @override
   Widget build(BuildContext context) => ColoredBox(
@@ -162,7 +191,9 @@ class NotePageTransition extends StatelessWidget {
         : ClipRect(
             child: SlideTransition(
               position: Tween<Offset>(
-                begin: const Offset(0, .025),
+                begin: fromCreateButton
+                    ? const Offset(.075, .055)
+                    : const Offset(0, .025),
                 end: Offset.zero,
               ).animate(CurveTween(curve: NexaMotion.curve).animate(animation)),
               child: RepaintBoundary(child: child),

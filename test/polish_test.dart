@@ -354,9 +354,9 @@ void main() {
       );
       await tester.longPress(find.text('Short'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('Resize cards'));
+      await tester.tap(find.byTooltip('More selection actions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Resize cards'));
+      await tester.tap(find.text('Resize cards'));
       await tester.pumpAndSettle();
       await tester.ensureVisible(find.byTooltip('Tall'));
       await tester.tap(find.byTooltip('Tall'));
@@ -392,7 +392,7 @@ void main() {
       final position = tester.getTopLeft(find.text('One'));
       await tester.longPress(find.text('One'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Resize cards'), findsOneWidget);
+      expect(find.byTooltip('More selection actions'), findsOneWidget);
       expect(find.byType(BottomSheet), findsNothing);
       expect(find.byTooltip('Create a note'), findsNothing);
       expect(tester.getTopLeft(find.text('One')), position);
@@ -506,7 +506,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(container.read(notesProvider).single.blocks.length, 1);
       expect(container.read(notesProvider).single.blocks.single.text, isEmpty);
-      await tapPill(tester, 'Block type');
+      await tapPill(tester, 'Add content to note');
       await tester.pumpAndSettle();
       await tapPill(tester, 'Bullet list');
       await tester.pumpAndSettle();
@@ -584,9 +584,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
       expect(tester.getTopLeft(find.text('Two')), position);
-      await tester.ensureVisible(find.byTooltip('Accent color'));
+      await tester.tap(find.byTooltip('More selection actions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Accent color'));
+      await tester.tap(find.text('Accent color'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Two'));
       await tester.pumpAndSettle();
@@ -607,9 +607,9 @@ void main() {
       expect(find.byTooltip('Create a note'), findsOneWidget);
       await tester.longPress(find.text('One'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.byTooltip('Resize cards'));
+      await tester.tap(find.byTooltip('More selection actions'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Resize cards'));
+      await tester.tap(find.text('Resize cards'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Two'));
       await tester.pumpAndSettle();

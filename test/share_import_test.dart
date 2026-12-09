@@ -127,7 +127,7 @@ void main() {
     'local import persists an outbox entry before acknowledging the receipt',
     () async {
       final store = FailingMemoryStore();
-      final notes = NotesController(store);
+      final notes = NotesController(store, defaultAccent: () => 'pink');
       addTearDown(notes.dispose);
       await notes.load();
       final source = FakeShareInbox()..send(receipt());
@@ -136,6 +136,7 @@ void main() {
         source,
       ).import(source.items.single, () => true);
       expect(saved!.id, receipt().noteId);
+      expect(saved.color, 'pink');
       expect(source.items, isEmpty);
       final disk = await store.read('guest');
       expect(disk.notes.single.id, saved.id);

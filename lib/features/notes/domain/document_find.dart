@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'note.dart';
 import 'search_query.dart';
 
@@ -29,6 +31,12 @@ class DocumentFindMatch {
       range.start == other.range.start &&
       range.end == other.range.end;
 }
+
+typedef HomeSearchLine = ({
+  String excerpt,
+  String matchedText,
+  DocumentFindMatch match,
+});
 
 class DocumentFindResult {
   static const maxMatches = 1000;
@@ -111,6 +119,106 @@ class DocumentFindIndex {
               text: b.copyText,
             ),
       ];
+  HomeSearchLine? homeLine(SearchQuery query) {
+    HomeSearchLine? best;
+    var bestCoverage = 0;
+    for (final field in _fields) {
+      if (field.kind == FindFieldKind.title) continue;
+      final folded = foldSearchText(field.text);
+      if (!query.terms.any(folded.contains)) continue;
+      final lines = _searchLines.allMatches(field.text);
+      var matchedLine = false;
+      for (final line in lines) {
+        final text = line[0]!;
+        final normalized = foldSearchText(text);
+        final coverage = query.terms.where(normalized.contains).length;
+        if (coverage == 0) continue;
+        matchedLine = true;
+        if (coverage <= bestCoverage) continue;
+        final range = query.highlights(text).firstOrNull;
+        if (range == null) continue;
+        bestCoverage = coverage;
+        best = _homeLine(
+          field,
+          SearchRange(line.start + range.start, line.start + range.end),
+          line.start,
+          line.end,
+        );
+        if (coverage == query.terms.length) return best;
+      }
+      // A quoted phrase can span consecutive lines inside the same block.
+      if (!matchedLine && bestCoverage == 0) {
+        final range = query.highlights(field.text).firstOrNull;
+        if (range != null) {
+          bestCoverage = 1;
+          best = _homeLine(field, range, 0, field.text.length);
+        }
+      }
+    }
+    return best;
+  }
+
+  static final _searchLines = RegExp(r'[^\r\n]+');
+  static final _lineSpace = RegExp(r'\s+');
+  HomeSearchLine _homeLine(
+    ({String id, String? block, String? cell, FindFieldKind kind, String text})
+    field,
+    SearchRange range,
+    int lineStart,
+    int lineEnd,
+  ) {
+    final text = field.text;
+    var from = math.max(lineStart, range.start - 22);
+    var to = math.min(lineEnd, math.max(from + 150, range.end));
+    bool isLowSurrogate(int at) => (text.codeUnitAt(at) & 0xfc00) == 0xdc00;
+    if (from > lineStart && isLowSurrogate(from)) from--;
+    if (to < lineEnd && isLowSurrogate(to)) to++;
+    final excerpt = text.substring(from, to).replaceAll(_lineSpace, ' ').trim();
+    return (
+      excerpt:
+          '${from > lineStart ? '…' : ''}$excerpt${to < lineEnd ? '…' : ''}',
+      matchedText: text.substring(range.start, range.end),
+      match: DocumentFindMatch(
+        field.id,
+        field.block,
+        field.cell,
+        field.kind,
+        range,
+      ),
+    );
+  }
+
+  DocumentFindMatch? resolveHomeLine(HomeSearchLine line) {
+    final original = line.match;
+    final field = _fields
+        .where((field) => field.id == original.fieldId)
+        .firstOrNull;
+    if (field == null) return null;
+    final range = original.range;
+    if (range.end <= field.text.length &&
+        foldSearchText(field.text.substring(range.start, range.end)) ==
+            foldSearchText(line.matchedText)) {
+      return original;
+    }
+    SearchRange? nearest;
+    for (final next in literalSearchRanges(field.text, line.matchedText)) {
+      if (nearest == null ||
+          (next.start - range.start).abs() <
+              (nearest.start - range.start).abs()) {
+        nearest = next;
+      }
+    }
+    return nearest == null
+        ? null
+        : DocumentFindMatch(
+            field.id,
+            field.block,
+            field.cell,
+            field.kind,
+            nearest,
+          );
+  }
+
   DocumentFindResult find(String input) {
     if (foldSearchText(input).isEmpty) return DocumentFindResult(const []);
     final matches = <DocumentFindMatch>[];

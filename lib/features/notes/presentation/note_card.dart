@@ -42,6 +42,28 @@ class NoteCard extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final ink = scheme.onSurface;
     final accent = noteAccentOf(note.color);
+    final dark = scheme.brightness == Brightness.dark;
+    final blackCanvas = dark && isAmoledTheme(context);
+    final charcoal = blackCanvas
+        ? const Color(0xff18181b)
+        : const Color(0xff202024);
+    final background = dark
+        ? selected
+              ? Color.lerp(charcoal, scheme.primary, .10)
+              : charcoal
+        : selected
+        ? scheme.surfaceContainer
+        : Color.lerp(scheme.surfaceContainerLow, accent, .018);
+    final titleStyle = NoteTileLayout.titleStyle.copyWith(color: ink);
+    final footerInk = dark
+        ? Color.lerp(charcoal, scheme.onSurfaceVariant, .86)!
+        : scheme.onSurfaceVariant;
+    final labelStyle = TextStyle(
+      color: dark ? Color.lerp(footerInk, accent, .18) : footerInk,
+      fontSize: 11,
+      fontWeight: FontWeight.w600,
+    );
+
     final corners = BorderRadius.circular(noteCardCornerRadius);
     final compact = NoteTileLayout.isCompact(note);
     final paper = notePaperTheme(
@@ -59,7 +81,7 @@ class NoteCard extends StatelessWidget {
             color: ink,
           )
         : note.isPinned
-        ? Icon(Icons.push_pin_rounded, size: 14, color: ink)
+        ? Icon(Icons.push_pin_rounded, size: 14, color: scheme.onSurfaceVariant)
         : null;
     final days = trashDaysLeft;
     final date = switch (days) {
@@ -75,7 +97,11 @@ class NoteCard extends StatelessWidget {
         ? labels.map((label) => '# $label').join(' · ')
         : '# ${searchHit?.matchedLabel ?? labels.first}';
     final taskCount = note.taskCount;
-    final border = selected ? scheme.primary : scheme.outlineVariant;
+    final border = selected
+        ? scheme.primary
+        : dark
+        ? Color.lerp(charcoal, scheme.onSurfaceVariant, .16)!
+        : scheme.outlineVariant;
     final marker = scheme.brightness == Brightness.dark
         ? accent
         : Color.lerp(accent, ink, .26)!;
@@ -84,9 +110,7 @@ class NoteCard extends StatelessWidget {
       selected: selected,
       button: true,
       child: Material(
-        color: selected
-            ? scheme.surfaceContainer
-            : Color.lerp(scheme.surfaceContainerLow, accent, .018),
+        color: background,
         shape: RoundedRectangleBorder(
           borderRadius: corners,
           side: BorderSide(color: border),
@@ -129,13 +153,7 @@ class NoteCard extends StatelessWidget {
                                       note.displayTitle,
                                       maxLines: 4,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 17,
-                                        height: 1.25,
-                                        letterSpacing: -.3,
-                                        color: ink,
-                                      ),
+                                      style: titleStyle,
                                     )
                                   : SearchHighlight(
                                       key: ValueKey('search-title-${note.id}'),
@@ -143,13 +161,7 @@ class NoteCard extends StatelessWidget {
                                       query: searchQuery!,
                                       maxLines: 4,
                                       overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                        fontSize: 17,
-                                        height: 1.25,
-                                        letterSpacing: -.3,
-                                        color: ink,
-                                      ),
+                                      style: titleStyle,
                                     ),
                             ),
                           ],
@@ -165,7 +177,7 @@ class NoteCard extends StatelessWidget {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: NoteTileLayout.titleGap),
                 ],
                 Expanded(
                   child: note.isLocked
@@ -292,7 +304,7 @@ class NoteCard extends StatelessWidget {
                     ],
                   ),
                 ],
-                SizedBox(height: compact ? 6 : 12),
+                SizedBox(height: NoteTileLayout.footerGap(compact)),
                 Row(
                   children: [
                     if (!note.hasCardTitle && trailing != null)
@@ -307,11 +319,7 @@ class NoteCard extends StatelessWidget {
                                 labelText,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                style: labelStyle,
                               )
                             : SearchHighlight(
                                 key: ValueKey('search-label-${note.id}'),
@@ -319,11 +327,7 @@ class NoteCard extends StatelessWidget {
                                 query: searchQuery!,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: ink,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
+                                style: labelStyle,
                               ),
                       )
                     else
@@ -337,8 +341,8 @@ class NoteCard extends StatelessWidget {
                           : '$date until permanent deletion',
                       style: TextStyle(
                         color: days == null
-                            ? ink.withValues(alpha: .7)
-                            : scheme.onSurfaceVariant,
+                            ? Color.lerp(background, footerInk, .90)
+                            : footerInk,
                         fontSize: 11,
                       ),
                     ),
@@ -579,7 +583,7 @@ class NoteCard extends StatelessWidget {
       );
     }
     return Container(
-      margin: EdgeInsets.only(
+      margin: EdgeInsetsDirectional.only(
         top: b.kind == BlockKind.checklist
             ? BlockListLayout.checkboxSpacing(
                 13,
@@ -592,7 +596,7 @@ class NoteCard extends StatelessWidget {
                 MediaQuery.textScalerOf(context),
               )
             : 4,
-        left: layout.indents[index],
+        start: layout.indents[index],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -600,7 +604,8 @@ class NoteCard extends StatelessWidget {
           if (b.kind == BlockKind.checklist)
             NoteCheckbox(
               checked: b.checked,
-              width: BlockListLayout.checkboxGutter(
+              width: layout.gutter,
+              trailingGap: BlockListLayout.checkboxGap(
                 13,
                 MediaQuery.textScalerOf(context),
               ),

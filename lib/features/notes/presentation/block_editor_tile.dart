@@ -40,7 +40,7 @@ class BlockEditorTile extends StatelessWidget {
   final ValueChanged<bool>? onTableSelectionChanged;
   final int index, number;
   final Color color;
-  final bool showPlaceholder, isLast;
+  final bool showPlaceholder, isLast, followsHeading;
   final BlockTextController controller;
   final FocusNode focusNode;
   final ScrollController scrollController;
@@ -72,6 +72,7 @@ class BlockEditorTile extends StatelessWidget {
     required this.color,
     this.showPlaceholder = false,
     this.isLast = false,
+    this.followsHeading = false,
     required this.controller,
     required this.focusNode,
     required this.scrollController,
@@ -94,8 +95,8 @@ class BlockEditorTile extends StatelessWidget {
   Widget build(BuildContext context) {
     if (b.kind == BlockKind.calendar) {
       return Padding(
-        padding: EdgeInsets.only(
-          left: indent,
+        padding: EdgeInsetsDirectional.only(
+          start: indent,
           top: 8,
           bottom: 8 + (isLast ? 0 : b.gapAfter.toDouble()),
         ),
@@ -116,8 +117,8 @@ class BlockEditorTile extends StatelessWidget {
     }
     if (b.kind == BlockKind.table) {
       return Padding(
-        padding: EdgeInsets.only(
-          left: indent,
+        padding: EdgeInsetsDirectional.only(
+          start: indent,
           top: 8,
           bottom: 8 + (isLast ? 0 : b.gapAfter.toDouble()),
         ),
@@ -134,7 +135,7 @@ class BlockEditorTile extends StatelessWidget {
     }
     if (b.kind == BlockKind.image) {
       return Padding(
-        padding: EdgeInsets.only(left: indent),
+        padding: EdgeInsetsDirectional.only(start: indent),
         child: ImageBlock(
           noteId: noteId,
           block: b,
@@ -148,8 +149,8 @@ class BlockEditorTile extends StatelessWidget {
     }
     if (b.kind == BlockKind.details) {
       return Padding(
-        padding: EdgeInsets.only(
-          left: indent,
+        padding: EdgeInsetsDirectional.only(
+          start: indent,
           top: 4,
           bottom: 4 + (isLast ? 0 : b.gapAfter.toDouble()),
         ),
@@ -165,8 +166,8 @@ class BlockEditorTile extends StatelessWidget {
     }
     if (b.kind == BlockKind.login) {
       return Padding(
-        padding: EdgeInsets.only(
-          left: indent,
+        padding: EdgeInsetsDirectional.only(
+          start: indent,
           top: 2,
           bottom: 4 + (isLast ? 0 : b.gapAfter.toDouble()),
         ),
@@ -181,11 +182,20 @@ class BlockEditorTile extends StatelessWidget {
       );
     }
     final scheme = Theme.of(context).colorScheme;
-    final heading = [
-      BlockKind.heading1,
-      BlockKind.heading2,
-      BlockKind.heading3,
-    ].contains(b.kind);
+    final level = b.kind.headingLevel;
+    final heading = level != null;
+    final headingTop = switch (level) {
+      1 => followsHeading ? 12.0 : 20.0,
+      2 => followsHeading ? 8.0 : 14.0,
+      3 => followsHeading ? 6.0 : 10.0,
+      _ => 2.0,
+    };
+    final bottom = switch (level) {
+      1 => 4.0,
+      2 => 3.0,
+      3 => 2.0,
+      _ => 4.0,
+    };
     final task = b.kind == BlockKind.checklist;
     final quote = b.kind == BlockKind.quote;
     final size = switch (b.kind) {
@@ -218,16 +228,18 @@ class BlockEditorTile extends StatelessWidget {
       backgroundColor: Colors.transparent,
     );
     return Padding(
-      padding: EdgeInsets.only(
-        left: indent,
+      padding: EdgeInsetsDirectional.only(
+        start: indent,
         top: task
             ? taskSpacing
-            : heading && index > 0
-            ? 12
-            : 2,
+            : index == 0
+            ? 2
+            : headingTop,
         // A trailing gap separates blocks; after the final block it should not
         // let the last line scroll above the comfortable end-of-document stop.
-        bottom: (task ? taskSpacing : 4) + (isLast ? 0 : b.gapAfter.toDouble()),
+        bottom:
+            (task ? taskSpacing : bottom) +
+            (isLast ? 0 : b.gapAfter.toDouble()),
       ),
       child: Column(
         children: [
@@ -275,7 +287,8 @@ class BlockEditorTile extends StatelessWidget {
                           key: ValueKey('checkbox-${b.id}'),
                           checked: b.checked,
                           onChanged: onChecked,
-                          width: BlockListLayout.checkboxGutter(
+                          width: markerGutter,
+                          trailingGap: BlockListLayout.checkboxGap(
                             size,
                             MediaQuery.textScalerOf(context),
                           ),

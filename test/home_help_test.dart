@@ -7,6 +7,9 @@ import 'package:scribefold/main.dart';
 import 'package:scribefold/app/theme.dart';
 import 'package:scribefold/features/notes/application/notes_controller.dart';
 import 'package:scribefold/features/notes/domain/note.dart';
+import 'package:scribefold/features/notes/domain/note_backlinks.dart';
+import 'package:scribefold/features/notes/domain/note_table.dart';
+import 'package:scribefold/features/notes/presentation/library_sheet_frame.dart';
 import 'package:scribefold/features/notes/presentation/note_editor.dart';
 import 'package:scribefold/features/help/domain/help_guides.dart';
 import 'package:scribefold/features/help/presentation/help_center.dart';
@@ -340,7 +343,27 @@ void main() {
       await t.pumpAndSettle();
       await chip('All');
       expect(find.text('Exam unpinned'), findsOneWidget);
+      final view = find.widgetWithText(ChoiceChip, 'Exam prep');
+      final tag = find.widgetWithText(ChoiceChip, 'Exam');
+      final inactive = t.widget<ChoiceChip>(view);
+      expect((inactive.avatar as Icon).icon, Icons.bookmark_border_rounded);
+      expect(inactive.selected, isFalse);
+
       await chip('Exam prep');
+      final viewChip = t.widget<ChoiceChip>(view);
+      final tagChip = t.widget<ChoiceChip>(tag);
+      expect(viewChip.selected && tagChip.selected, isTrue);
+      expect((viewChip.avatar as Icon).icon, Icons.bookmark_rounded);
+      expect((tagChip.avatar as Icon).icon, Icons.tag_rounded);
+      final scheme = Theme.of(t.element(view)).colorScheme;
+      expect(viewChip.color!.resolve({WidgetState.selected}), scheme.primary);
+      expect(viewChip.labelStyle!.color, scheme.onPrimary);
+      expect(
+        tagChip.color!.resolve({WidgetState.selected}),
+        scheme.surfaceContainerLow,
+      );
+      expect(tagChip.side!.color, scheme.primary);
+      expect(t.getCenter(view).dy, t.getCenter(tag).dy);
       expect(t.widget<TextField>(search).controller!.text, 'Solve');
       expect(find.text('Exam Python'), findsOneWidget);
       expect(find.text('Exam unpinned'), findsNothing);
@@ -351,6 +374,47 @@ void main() {
     },
   );
 
+  test('Backlinks preview a formatted link inside a table cell', () {
+    final source = Note(
+      id: 'source',
+      blocks: [
+        NoteBlock(
+          kind: BlockKind.table,
+          table: NoteTable(
+            rows: [
+              [
+                NoteTableCell(
+                  delta: [
+                    {'insert': 'Reference\nCompare '},
+                    {
+                      'insert': 'plan ',
+                      'attributes': {
+                        'link': 'nexa://note/target',
+                        'bold': true,
+                      },
+                    },
+                    {
+                      'insert': 'A',
+                      'attributes': {'link': 'nexa://note/target'},
+                    },
+                    {'insert': ' with last week.\nNext line\n'},
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+    final match = noteBacklinks([source], 'target').single;
+    expect(match.note.id, 'source');
+    expect(match.preview, (
+      before: 'Compare ',
+      label: 'plan A',
+      after: ' with last week.',
+    ));
+  });
+
   testWidgetsAtFixedTime(
     'Backlinks lists live incoming links and opens the referencing note',
     (t) async {
@@ -358,11 +422,12 @@ void main() {
       final target = Note(id: 'target', title: 'Reference target');
       final link = NoteBlock(
         delta: [
+          {'insert': 'Unrelated first line\nRead '},
           {
-            'insert': 'Read target',
+            'insert': 'the reference',
             'attributes': {'link': 'nexa://note/target'},
           },
-          {'insert': '\n'},
+          {'insert': ' before sending.\nUnrelated last line\n'},
         ],
       );
       await controller.put(target);
@@ -390,7 +455,14 @@ void main() {
       await t.pumpAndSettle();
       await t.tap(find.text('Backlinks'));
       await t.pumpAndSettle();
+      final sheet = find.byType(LibrarySheetFrame);
+      expect(t.getSize(sheet).height, lessThan(170));
       expect(find.text('References it'), findsOneWidget);
+      expect(
+        find.text('Read the reference before sending.', findRichText: true),
+        findsOneWidget,
+      );
+      expect(find.text('Unrelated first line'), findsNothing);
       expect(find.text('Deleted source'), findsNothing);
       expect(find.text('Unlinked source'), findsNothing);
       await t.tap(find.text('References it'));
@@ -517,6 +589,17 @@ void main() {
       expect(searchBounds.contains(buttonCenter), isTrue);
       expect(buttonCenter.dx, greaterThan(searchBounds.right - 48));
       expect(buttonCenter.dy, closeTo(searchBounds.center.dy, 1));
+      expect(t.getSize(libraryButton), const Size(44, 44));
+      expect(
+        t.getSize(find.byIcon(Icons.menu_book_rounded)),
+        const Size(20, 20),
+      );
+      final settings = find.byTooltip('Settings and account');
+      expect(t.getSize(settings), const Size(44, 44));
+      expect(
+        t.getSize(find.descendant(of: settings, matching: find.byType(Icon))),
+        const Size(20, 20),
+      );
       await t.tap(libraryButton);
       await t.pumpAndSettle();
       expect(find.byType(PopupMenuItem<String>), findsNWidgets(7));
@@ -524,7 +607,7 @@ void main() {
       expect(find.text('Create & organize'), findsNothing);
       expect(find.text('Templates').hitTestable(), findsOneWidget);
       expect(find.text('Manage labels').hitTestable(), findsOneWidget);
-      expect(find.byIcon(Icons.auto_stories_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.menu_book_rounded), findsOneWidget);
       final anchor = t.getRect(libraryButton);
       final templates = t.getRect(find.text('Templates'));
       final labels = t.getRect(find.text('Manage labels'));
@@ -545,6 +628,11 @@ void main() {
       final clear = find.byTooltip('Clear search');
       expect(clear.hitTestable(), findsOneWidget);
       expect(t.getCenter(clear).dx, lessThan(t.getCenter(libraryButton).dx));
+      expect(t.getSize(clear), const Size(44, 44));
+      expect(
+        t.getSize(find.descendant(of: clear, matching: find.byType(Icon))),
+        const Size(20, 20),
+      );
       await t.tap(clear);
       await t.pumpAndSettle();
       expect(t.widget<TextField>(search).controller!.text, isEmpty);
@@ -675,12 +763,9 @@ void main() {
       await t.tap(find.byTooltip('Close help'));
       await t.pumpAndSettle();
       final before = container.read(notesProvider).single.toJson();
-      await t.tap(find.byTooltip('Text formatting'));
-      await t.pump();
+      expect(find.byTooltip('Text formatting'), findsNothing);
       expect(
-        find.text(
-          'Text formatting: Tap ordinary text or select an editable table cell first.',
-        ),
+        find.byTooltip('Add content to note').hitTestable(),
         findsOneWidget,
       );
       expect(t.testTextInput.isVisible, false);

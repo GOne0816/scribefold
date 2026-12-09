@@ -19,10 +19,12 @@ void closeWorkspaceSheet(BuildContext context) {
 class LibrarySheetFrame extends StatelessWidget {
   final Widget child;
   final double heightFraction;
+  final bool compact;
   const LibrarySheetFrame({
     super.key,
     required this.child,
     this.heightFraction = .72,
+    this.compact = false,
   });
   @override
   Widget build(BuildContext context) {
@@ -32,15 +34,24 @@ class LibrarySheetFrame extends StatelessWidget {
       0.0,
       media.size.height - keyboard - media.padding.top - 32,
     );
+    final height = math.min(media.size.height * heightFraction, available);
+    final content = Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, compact ? 8 : 16),
+      child: child,
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
-      child: SizedBox(
-        height: math.min(media.size.height * heightFraction, available),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: child,
-        ),
-      ),
+      child: compact
+          ? SafeArea(
+              top: false,
+              left: false,
+              right: false,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: height),
+                child: content,
+              ),
+            )
+          : SizedBox(height: height, child: content),
     );
   }
 }
@@ -68,7 +79,12 @@ class LibraryManagementHeader extends StatelessWidget {
         title: title,
         subtitle: subtitle,
         leadingIcon: icon,
+        leadingIconSize: NexaUi.iconSize,
         closeLabel: closeLabel,
+        closeStyle: NexaUi.toolbarIconStyle(
+          foreground: Theme.of(context).colorScheme.onSurfaceVariant,
+          fill: Theme.of(context).colorScheme.surfaceContainerHigh,
+        ),
         onClose: () => Navigator.pop(context),
       ),
       const SizedBox(height: 14),
@@ -77,7 +93,10 @@ class LibraryManagementHeader extends StatelessWidget {
         textInputAction: TextInputAction.search,
         decoration: NexaUi.fieldDecoration(context, hintText: searchHint)
             .copyWith(
-              prefixIcon: const Icon(Icons.search_rounded, size: 19),
+              prefixIcon: const Icon(
+                Icons.search_rounded,
+                size: NexaUi.iconSize,
+              ),
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 12),
             ),
@@ -165,40 +184,45 @@ class LibraryItemTile extends StatelessWidget {
           ),
         ),
         onTap: onTap,
-        trailing: PopupMenuButton<String>(
-          enabled: enabled,
-          tooltip: optionsLabel,
-          position: PopupMenuPosition.under,
-          clipBehavior: Clip.antiAlias,
-          menuPadding: const EdgeInsets.all(6),
-          icon: const Icon(Icons.more_horiz_rounded, size: 20),
-          onSelected: onAction,
-          itemBuilder: (_) => [
-            const PopupMenuItem(
-              value: 'rename',
-              child: Row(
-                children: [
-                  Icon(Icons.edit_outlined, size: 18),
-                  SizedBox(width: 10),
-                  Text('Rename'),
-                ],
+        trailing: SizedBox.square(
+          dimension: NexaUi.toolbarControlSize,
+          child: PopupMenuButton<String>(
+            enabled: enabled,
+            tooltip: optionsLabel,
+            position: PopupMenuPosition.under,
+            clipBehavior: Clip.antiAlias,
+            menuPadding: const EdgeInsets.all(6),
+            icon: const Icon(Icons.more_horiz_rounded, size: NexaUi.iconSize),
+            padding: EdgeInsets.zero,
+            style: NexaUi.toolbarIconStyle(foreground: colors.onSurfaceVariant),
+            onSelected: onAction,
+            itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: 'rename',
+                child: Row(
+                  children: [
+                    Icon(Icons.edit_outlined, size: NexaUi.iconSize),
+                    SizedBox(width: 10),
+                    Text('Rename'),
+                  ],
+                ),
               ),
-            ),
-            PopupMenuItem(
-              value: 'delete',
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.delete_outline_rounded,
-                    size: 18,
-                    color: colors.error,
-                  ),
-                  const SizedBox(width: 10),
-                  Text('Delete', style: TextStyle(color: colors.error)),
-                ],
+              PopupMenuItem(
+                value: 'delete',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.delete_outline_rounded,
+                      size: NexaUi.iconSize,
+                      color: colors.error,
+                    ),
+                    const SizedBox(width: 10),
+                    Text('Delete', style: TextStyle(color: colors.error)),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

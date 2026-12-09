@@ -19,6 +19,7 @@ import '../../../app/theme.dart';
 import '../../../app/visuals.dart';
 import '../../../app/motion.dart';
 import '../application/notes_controller.dart';
+import '../application/sync_issue.dart';
 import '../application/block_split.dart';
 import '../domain/note.dart';
 import '../domain/note_calendar.dart';
@@ -58,6 +59,7 @@ import '../../reminders/application/reminder_service.dart';
 import '../../reminders/domain/note_reminder.dart';
 import '../../reminders/presentation/reminders_sheet.dart';
 import 'document_find_navigation.dart';
+import 'note_outline_sheet.dart';
 import '../../images/application/image_importer.dart';
 import '../../images/presentation/image_source_sheet.dart';
 import '../../images/application/image_loader.dart';
@@ -71,11 +73,13 @@ class NoteEditor extends ConsumerStatefulWidget {
   final String noteId;
   final VaultSession? session;
   final int navigationDepth;
+  final HomeSearchLine? homeSearchLine;
   const NoteEditor({
     super.key,
     required this.noteId,
     this.session,
     this.navigationDepth = 0,
+    this.homeSearchLine,
   });
   @override
   ConsumerState<NoteEditor> createState() => _NoteEditorState();
@@ -112,12 +116,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   bool findOpen = false;
   String findLastQuery = '';
   DocumentFindIndex? findIndex;
+  DocumentFindResult? homeSearchResult;
   DocumentFindResult findResults = DocumentFindResult(const []);
   int findSelected = 0, findGeneration = 0;
   Timer? findDebounce;
   DocumentFindMatch? get findCurrent =>
       findResults.matches.isEmpty ? null : findResults.matches[findSelected];
   final pageScroll = ScrollController();
+  ({String id, double offset, int revision})? _outlineJump;
   final viewportKey = GlobalKey();
   bool revealScheduled = false;
   double keyboardInset = 0;
@@ -125,6 +131,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   Future<void>? caretScroll;
   final undoStack = <Note>[], redoStack = <Note>[];
   String? active;
+  String? selectedBlock;
+  static const _selectBlockAction = CustomSemanticsAction(
+    label: 'Select block',
+  );
   ({String id, int start, int end, String query})? slash;
   final slashStackKey = GlobalKey();
   final slashAnchor = ValueNotifier<Rect?>(null);
@@ -132,6 +142,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   bool changing = false, saving = false;
   bool linkTapMayOpen = true;
   PillMenu menu = PillMenu.root;
+  final _menuHistory = <PillMenu>[];
+  BlockTypeGroup? _pickerGroup;
   final toolbarKey = GlobalKey();
   final toolbarSurfaceKey = GlobalKey();
   final paperKey = GlobalKey();
@@ -144,7 +156,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   bool copyHover = false, droppingCopy = false;
   final dragMotion = ValueNotifier(const BlockDragMotion());
   Offset dragStart = Offset.zero;
-  String blockNotice = 'Block deleted';
+  String blockNotice = '';
+  bool blockNoticeCanPaste = false;
   Timer? blockNoticeTimer;
   bool showBlockNotice = false;
   String? saveError;
@@ -170,6 +183,25 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         vaultSession?.current ??
         ref.read(notesProvider).firstWhere((n) => n.id == widget.noteId);
     ref.read(notesProvider.notifier).beginEditing(note.id);
+    if (widget.homeSearchLine case final line? when vaultSession == null) {
+      final match = DocumentFindIndex(note).resolveHomeLine(line);
+      if (match != null) {
+        homeSearchResult = DocumentFindResult([match]);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          unawaited(
+            _revealMatch(
+              match,
+              () =>
+                  mounted &&
+                  homeSearchResult != null &&
+                  !findOpen &&
+                  ref.read(notesProvider.notifier).owner == workspace,
+              animate: false,
+            ),
+          );
+        });
+      }
+    }
     title = FindTitleController(text: note.title);
     findInput.addListener(_queueFind);
     title.addListener(() {
@@ -227,7 +259,11 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       ..addListener(() {
         if (!mounted) return;
         setState(() {
-          if (focuses[b.id]?.hasFocus == true) active = b.id;
+          if (focuses[b.id]?.hasFocus == true) {
+            if (selectedBlock != null) menu = PillMenu.root;
+            active = b.id;
+            selectedBlock = null;
+          }
           if (slash?.id == b.id && focuses[b.id]?.hasFocus != true) {
             slash = null;
           }
@@ -607,6 +643,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     setState(() {
       slash = null;
       active = focus;
+      selectedBlock = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       for (final c in oldControllers) {
@@ -860,6 +897,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     if (menu == PillMenu.root && slash == null) return;
     setState(() {
       menu = PillMenu.root;
+      _menuHistory.clear();
       slash = null;
     });
   }
@@ -923,16 +961,16 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     );
   }
 
-  void _removeBlock(String id, {bool focusAfter = true}) {
+  void _removeBlock(String id) {
     final at = note.blocks.indexWhere((b) => b.id == id);
     if (at < 0) return;
-    final blocks = [...note.blocks]
-      ..removeRange(at, subtreeEnd(note.blocks, at));
+    final end = subtreeEnd(note.blocks, at);
+    final count = end - at;
+    final blocks = [...note.blocks]..removeRange(at, end);
     if (blocks.isEmpty) blocks.add(NoteBlock());
-    _rebuild(
-      note.copyWith(blocks: blocks),
-      focus: focusAfter ? blocks.last.id : null,
-    );
+    _rebuild(note.copyWith(blocks: blocks));
+    FocusManager.instance.primaryFocus?.unfocus();
+    _showBlockNotice(count == 1 ? 'Block removed' : '$count blocks removed');
   }
 
   void _backspaceAtStart(String id) {
@@ -1491,9 +1529,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         });
       }
     });
-    final syncStatus = ref.watch(
-      accountProvider.select((state) => state.status),
-    );
+
     final color = noteAccentOf(note.color);
     return Theme(
       data: notePaperTheme(
@@ -1511,7 +1547,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                 open: _followNote,
                 child: InlineLinkScope(
                   canOpen: () => linkTapMayOpen,
-                  child: _paperPage(context, syncStatus, color),
+                  child: _paperPage(context, color),
                 ),
               ),
             ),
@@ -1545,6 +1581,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     findLastQuery = '';
     setState(() {
       findOpen = true;
+      homeSearchResult = null;
       slash = null;
       menu = PillMenu.root;
       loginCollapseToken++;
@@ -1604,7 +1641,17 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         generation == findGeneration &&
         ref.read(notesProvider.notifier).owner == workspace;
     final match = findCurrent;
-    if (match == null || !current()) return;
+    if (match == null) return;
+    await _revealMatch(match, current, onlyIfCovered: onlyIfCovered);
+  }
+
+  Future<void> _revealMatch(
+    DocumentFindMatch match,
+    bool Function() current, {
+    bool onlyIfCovered = false,
+    bool animate = true,
+  }) async {
+    if (!current()) return;
     await findNextLayout();
     if (!current()) return;
     Rect? rect;
@@ -1675,6 +1722,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
           );
         }
       }
+      if (rect == null && !animate && target.mounted) {
+        final box = target.findRenderObject();
+        if (box is RenderBox && box.hasSize) {
+          rect = box.localToGlobal(Offset.zero) & box.size;
+        }
+      }
     }
     if (rect == null || !mounted || !current() || !pageScroll.hasClients) {
       return;
@@ -1699,44 +1752,186 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       position.minScrollExtent,
       position.maxScrollExtent,
     );
-    await pageScroll.animateTo(
-      offset,
-      duration: NexaMotion.duration(context, NexaMotion.quick),
-      curve: NexaMotion.curve,
-    );
+    if (animate) {
+      await pageScroll.animateTo(
+        offset,
+        duration: NexaMotion.duration(context, NexaMotion.quick),
+        curve: NexaMotion.curve,
+      );
+    } else {
+      pageScroll.jumpTo(offset);
+    }
   }
 
-  PreferredSizeWidget _noteAppBar(BuildContext context, String syncStatus) {
-    return AppBar(
-      leading: Padding(
-        padding: const EdgeInsets.all(6),
-        child: IconButton(
-          tooltip: 'Back',
-          onPressed: () => Navigator.maybePop(context),
-          icon: const Icon(Icons.arrow_back_rounded, size: 20),
-        ),
+  Future<void> _openOutline(BuildContext context) async {
+    final headings = noteOutline(note.blocks);
+    if (headings.isEmpty) return;
+    final viewport = viewportKey.currentContext?.findRenderObject();
+    var visibleIndex = 0;
+    if (viewport is RenderBox && viewport.hasSize) {
+      final readingTop =
+          viewport.localToGlobal(Offset.zero).dy +
+          math.max(28, viewport.size.height * .10);
+      for (final (index, block) in note.blocks.indexed) {
+        final render = findBlockKeys[block.id]?.currentContext
+            ?.findRenderObject();
+        if (render is RenderBox &&
+            render.attached &&
+            render.hasSize &&
+            render.localToGlobal(Offset(0, render.size.height)).dy >
+                readingTop) {
+          visibleIndex = index;
+          break;
+        }
+      }
+    }
+    final jump = _outlineJump;
+    final position = pageScroll.hasClients ? pageScroll.position : null;
+    if (position != null &&
+        position.extentAfter < 1 &&
+        position.extentBefore > 1) {
+      visibleIndex = note.blocks.length - 1;
+    }
+    // A heading near the end may land well below the reading line when
+    // there is too little content to scroll it all the way up.
+    final explicitHeading =
+        jump != null &&
+            position != null &&
+            jump.revision == note.updatedAt &&
+            (jump.offset - position.pixels).abs() < 1
+        ? headings.where((heading) => heading.id == jump.id).firstOrNull
+        : null;
+    final currentHeading =
+        explicitHeading ??
+        headings.lastWhere(
+          (heading) => heading.blockIndex <= visibleIndex,
+          orElse: () => headings.first,
+        );
+    final route = ModalRoute.of(context);
+    FocusManager.instance.primaryFocus?.unfocus();
+    _resetEditingTools();
+    final id = await showNoteOutline(context, headings, currentHeading.id);
+    bool current() =>
+        mounted &&
+        route?.isCurrent == true &&
+        ref.read(notesProvider.notifier).owner == workspace;
+    if (id == null || !current() || !context.mounted) return;
+    final ids = note.blocks.map((block) => block.id).toList();
+    final duration = NexaMotion.duration(context, NexaMotion.open);
+    final destination = await findBlockContext(
+      scroll: pageScroll,
+      ids: ids,
+      keys: findBlockKeys,
+      index: ids.indexOf(id),
+      current: current,
+    );
+    if (destination == null || !current() || !destination.mounted) return;
+    await Scrollable.ensureVisible(
+      destination,
+      alignment: .06,
+      duration: duration,
+      curve: NexaMotion.curve,
+    );
+    if (current() && pageScroll.hasClients) {
+      _outlineJump = (
+        id: id,
+        offset: pageScroll.offset,
+        revision: note.updatedAt,
+      );
+    }
+  }
+
+  PreferredSizeWidget _noteAppBar(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final loginSearch =
+        note.blocks.where((b) => b.kind == BlockKind.login).length >= 2;
+    final actionWidth = loginSearch && MediaQuery.sizeOf(context).width < 360
+        ? 40.0
+        : NexaUi.toolbarControlSize;
+    Widget slot(Widget child) => Center(
+      child: SizedBox(
+        width: actionWidth,
+        height: NexaUi.toolbarControlSize,
+        child: child,
       ),
-      title: GestureDetector(
-        onTap: saveError == null ? null : _save,
-        child: Text(
-          saveError ??
-              (saving
-                  ? 'Saving to device…'
-                  : '${vaultSession == null ? 'Saved' : 'Encrypted'} · $syncStatus'),
-          style: TextStyle(
-            fontSize: 12,
-            color: saveError == null
-                ? Theme.of(context).colorScheme.onSurfaceVariant
-                : Theme.of(context).colorScheme.error,
-          ),
-        ),
+    );
+    Widget action(
+      String label,
+      IconData icon,
+      VoidCallback? onPressed, {
+      bool prominent = false,
+    }) => Center(
+      child: NexaToolbarIconButton(
+        label: label,
+        icon: icon,
+        foreground: prominent ? scheme.onSurface : scheme.onSurfaceVariant,
+        width: actionWidth,
+        onPressed: onPressed,
+      ),
+    );
+    return AppBar(
+      leading: action(
+        'Back',
+        Icons.arrow_back_rounded,
+        () => Navigator.maybePop(context),
+        prominent: true,
+      ),
+      actionsPadding: const EdgeInsetsDirectional.only(end: 6),
+      titleSpacing: 4,
+      title: Consumer(
+        builder: (context, ref, _) {
+          final problem = ref.watch(
+            accountProvider.select(
+              (state) => state.phase == SyncPhase.error
+                  ? state.message ?? 'Could not sync with Google.'
+                  : null,
+            ),
+          );
+          final scheme = Theme.of(context).colorScheme;
+          final localError = saveError;
+          if (localError != null || problem != null) {
+            final label = localError != null ? 'Save issue' : 'Sync issue';
+            return Tooltip(
+              message: localError ?? problem!,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  foregroundColor: scheme.error,
+                  padding: const EdgeInsets.symmetric(horizontal: 4),
+                ),
+                onPressed: localError != null
+                    ? _save
+                    : () => _showSyncIssue(context, problem!),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }
+          return Text(
+            saving
+                ? 'Saving…'
+                : vaultSession == null
+                ? 'Saved'
+                : 'Encrypted',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+          );
+        },
       ),
       actions: [
-        if (note.blocks.where((b) => b.kind == BlockKind.login).length >= 2)
-          IconButton(
-            tooltip: 'Find login',
-            icon: const Icon(Icons.manage_search_rounded, size: 22),
-            onPressed: () => showModalBottomSheet<void>(
+        if (loginSearch)
+          action(
+            'Find login',
+            Icons.manage_search_rounded,
+            () => showModalBottomSheet<void>(
               context: paperKey.currentContext ?? context,
               isScrollControlled: true,
               useSafeArea: true,
@@ -1747,161 +1942,172 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
               ),
             ),
           ),
-        IconButton(
-          tooltip: 'Undo',
-          iconSize: 20,
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 40),
-          onPressed: undoStack.isEmpty ? null : () => _history(true),
-          icon: const Icon(Icons.undo_rounded),
+        action(
+          'Undo',
+          Icons.undo_rounded,
+          undoStack.isEmpty ? null : () => _history(true),
         ),
-        IconButton(
-          tooltip: 'Redo',
-          iconSize: 20,
-          visualDensity: VisualDensity.compact,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 40),
-          onPressed: redoStack.isEmpty ? null : () => _history(false),
-          icon: const Icon(Icons.redo_rounded),
+        action(
+          'Redo',
+          Icons.redo_rounded,
+          redoStack.isEmpty ? null : () => _history(false),
         ),
-        IconButton(
-          tooltip: 'Share note',
-          onPressed: () {
-            Future<void> share() async {
-              await SharePlus.instance.share(
-                ShareParams(text: '${note.displayTitle}\n\n${note.preview}'),
-              );
-            }
+        action('Share note', Icons.ios_share_rounded, () {
+          Future<void> share() async {
+            await SharePlus.instance.share(
+              ShareParams(text: '${note.displayTitle}\n\n${note.preview}'),
+            );
+          }
 
-            if (vaultSession == null) {
-              share();
-            } else {
-              vaultSession!.external(share);
-            }
-          },
-          icon: const Icon(Icons.ios_share_rounded, size: 20),
-        ),
-        PopupMenuButton<String>(
-          tooltip: 'Note options',
-          icon: const Icon(Icons.more_horiz_rounded, size: 20),
-          position: PopupMenuPosition.under,
-          offset: const Offset(0, 4),
-          constraints: const BoxConstraints(minWidth: 208, maxWidth: 272),
-          clipBehavior: Clip.antiAlias,
-          menuPadding: const EdgeInsets.all(6),
-          color: Theme.of(context).colorScheme.surfaceContainerHigh,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(noteCardCornerRadius),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
+          if (vaultSession == null) {
+            share();
+          } else {
+            vaultSession!.external(share);
+          }
+        }),
+        slot(
+          PopupMenuButton<String>(
+            tooltip: 'Note options',
+            icon: const Icon(Icons.more_horiz_rounded, size: NexaUi.iconSize),
+            padding: EdgeInsets.zero,
+            style: NexaUi.toolbarIconStyle(
+              foreground: scheme.onSurface,
+              fill: scheme.surfaceContainerHigh,
             ),
-          ),
-          onSelected: (value) {
-            if (value == 'help') {
-              showHelpCenter(
-                context,
-                initialTopic: helpTopicFor(
-                  note.blocks.where((b) => b.id == active).firstOrNull?.kind ??
-                      note.blocks.firstOrNull?.kind,
+            position: PopupMenuPosition.under,
+            offset: const Offset(0, 4),
+            constraints: const BoxConstraints(minWidth: 258, maxWidth: 292),
+            clipBehavior: Clip.antiAlias,
+            menuPadding: const EdgeInsets.all(6),
+            color: Theme.of(context).colorScheme.surfaceContainerHigh,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(noteCardCornerRadius),
+              side: BorderSide(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            onSelected: (value) {
+              if (value == 'help') {
+                showHelpCenter(
+                  context,
+                  initialTopic: helpTopicFor(
+                    note.blocks
+                            .where((b) => b.id == active)
+                            .firstOrNull
+                            ?.kind ??
+                        note.blocks.firstOrNull?.kind,
+                  ),
+                );
+              } else if (value == 'template') {
+                saveNoteTemplate(context, ref, note);
+              } else if (value == 'today-title') {
+                _useTodayAsTitle(context);
+              } else if (value == 'find') {
+                _openFind();
+              } else if (value == 'lock') {
+                _protectNote();
+              } else if (value == 'lock-now') {
+                Navigator.maybePop(context);
+              } else if (value == 'access') {
+                _configureAccess();
+              } else if (value == 'remove-lock') {
+                _removeLock();
+              } else if (value == 'outline') {
+                _openOutline(context);
+              } else if (value == 'history') {
+                _versions();
+              } else if (value == 'backlinks') {
+                _backlinks(context);
+              } else if (value == 'reminders') {
+                showNoteReminders(context, note, workspace);
+              } else {
+                _labels();
+              }
+            },
+            itemBuilder: (menuContext) {
+              final colors = Theme.of(menuContext).colorScheme;
+              PopupMenuItem<String> item(
+                String value,
+                String label,
+                IconData icon, {
+                Color? emphasis,
+              }) => PopupMenuItem(
+                value: value,
+                height: 44,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      icon,
+                      size: 18,
+                      color: emphasis ?? colors.onSurfaceVariant,
+                    ),
+                    const SizedBox(width: 11),
+                    Flexible(
+                      child: Text(
+                        label,
+                        style: const TextStyle(fontSize: 14, height: 1.3),
+                      ),
+                    ),
+                  ],
                 ),
               );
-            } else if (value == 'template') {
-              saveNoteTemplate(context, ref, note);
-            } else if (value == 'today-title') {
-              _useTodayAsTitle(context);
-            } else if (value == 'find') {
-              _openFind();
-            } else if (value == 'lock') {
-              _protectNote();
-            } else if (value == 'lock-now') {
-              Navigator.maybePop(context);
-            } else if (value == 'access') {
-              _configureAccess();
-            } else if (value == 'remove-lock') {
-              _removeLock();
-            } else if (value == 'history') {
-              _versions();
-            } else if (value == 'backlinks') {
-              _backlinks(context);
-            } else if (value == 'reminders') {
-              showNoteReminders(context, note, workspace);
-            } else {
-              _labels();
-            }
-          },
-          itemBuilder: (menuContext) {
-            final colors = Theme.of(menuContext).colorScheme;
-            PopupMenuItem<String> item(
-              String value,
-              String label,
-              IconData icon, {
-              Color? emphasis,
-            }) => PopupMenuItem(
-              value: value,
-              height: 44,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              child: Row(
-                children: [
-                  Icon(
-                    icon,
-                    size: 18,
-                    color: emphasis ?? colors.onSurfaceVariant,
+
+              return [
+                _NoteOptionsGrid(
+                  key: const ValueKey('note-options-shortcuts'),
+                  remindersAvailable: ref
+                      .read(reminderServiceProvider)
+                      .available,
+                ),
+                const PopupMenuDivider(height: 10),
+                if (note.blocks.any(
+                  (block) =>
+                      block.kind.headingLevel != null &&
+                      block.text.trim().isNotEmpty,
+                ))
+                  item(
+                    'outline',
+                    'Note outline',
+                    Icons.format_list_bulleted_rounded,
                   ),
-                  const SizedBox(width: 11),
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: const TextStyle(fontSize: 14, height: 1.3),
-                    ),
+                item('history', 'Version history', Icons.history_rounded),
+                if (vaultSession == null)
+                  item('lock', 'Lock & encrypt', Icons.lock_outline_rounded)
+                else ...[
+                  item('lock-now', 'Lock now', Icons.lock_outline_rounded),
+                  item(
+                    'access',
+                    'Master PIN & fingerprint',
+                    Icons.fingerprint_rounded,
+                  ),
+                  item(
+                    'remove-lock',
+                    'Remove lock',
+                    Icons.lock_open_rounded,
+                    emphasis: colors.error,
                   ),
                 ],
-              ),
-            );
-
-            return [
-              item(
-                'find',
-                'Find in note',
-                Icons.search_rounded,
-                emphasis: colors.primary,
-              ),
-              item('history', 'Version history', Icons.history_rounded),
-              item('backlinks', 'Backlinks', Icons.link_rounded),
-              if (ref.read(reminderServiceProvider).available)
-                item(
-                  'reminders',
-                  'Reminders',
-                  Icons.notifications_none_rounded,
-                ),
-              item('labels', 'Edit labels', Icons.label_outline_rounded),
-              if (note.title.trim().isEmpty)
-                item('today-title', 'Use today as title', Icons.today_outlined),
-              if (vaultSession == null)
-                item(
-                  'template',
-                  'Save as template',
-                  Icons.dashboard_customize_outlined,
-                ),
-              const PopupMenuDivider(height: 10),
-              if (vaultSession == null)
-                item('lock', 'Lock & encrypt', Icons.lock_outline_rounded)
-              else ...[
-                item('lock-now', 'Lock now', Icons.lock_outline_rounded),
-                item(
-                  'access',
-                  'Master PIN & fingerprint',
-                  Icons.fingerprint_rounded,
-                ),
-                item(
-                  'remove-lock',
-                  'Remove lock',
-                  Icons.lock_open_rounded,
-                  emphasis: colors.error,
-                ),
-              ],
-              const PopupMenuDivider(height: 10),
-              item('help', 'Help with this note', Icons.help_outline_rounded),
-            ];
-          },
+                const PopupMenuDivider(height: 10),
+                if (note.title.trim().isEmpty)
+                  item(
+                    'today-title',
+                    'Use today as title',
+                    Icons.today_outlined,
+                  ),
+                if (vaultSession == null)
+                  item(
+                    'template',
+                    'Save as template',
+                    Icons.dashboard_customize_outlined,
+                  ),
+                item('help', 'Help with this note', Icons.help_outline_rounded),
+              ];
+            },
+          ),
         ),
       ],
     );
@@ -1939,7 +2145,31 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     );
   }
 
-  Widget _paperPage(BuildContext context, String syncStatus, Color color) {
+  Future<void> _showSyncIssue(BuildContext context, String message) async {
+    final retry = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Sync issue'),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Close'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Retry sync'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && retry == true) {
+      await ref.read(accountProvider.notifier).retry();
+    }
+  }
+
+  Widget _paperPage(BuildContext context, Color color) {
+    final scheme = Theme.of(context).colorScheme;
     final inset = MediaQuery.viewInsetsOf(context).bottom;
     final field = loginCaret;
     final calendarKeyboard =
@@ -1955,7 +2185,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openFind,
         if (findOpen)
           const SingleActivator(LogicalKeyboardKey.escape): _closeFind
-        else if (slash != null)
+        else if (slash != null || menu != PillMenu.root)
           const SingleActivator(LogicalKeyboardKey.escape): _resetEditingTools,
         if (findOpen)
           const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
@@ -1963,13 +2193,14 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       },
       child: DocumentFindScope(
         onOpenFind: _openFind,
-        result: findOpen ? findResults : null,
-        current: findOpen ? findCurrent : null,
+        result: findOpen ? findResults : homeSearchResult,
+        current: findOpen ? findCurrent : homeSearchResult?.matches.single,
         child: PopScope(
           canPop:
               saveError == null &&
               !findOpen &&
               slash == null &&
+              menu == PillMenu.root &&
               !privacyBusy &&
               (vaultSession == null || !saving),
           onPopInvokedWithResult: (didPop, _) {
@@ -1979,6 +2210,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
             }
             if (!didPop && slash != null) {
               _resetEditingTools();
+              return;
+            }
+            if (!didPop && menu != PillMenu.root) {
+              _backMenu();
               return;
             }
             if (!didPop &&
@@ -2015,9 +2250,30 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                     onPrevious: () => _nextFind(-1),
                     onNext: () => _nextFind(1),
                   )
-                : _noteAppBar(context, syncStatus),
+                : _noteAppBar(context),
             body: Listener(
               onPointerDown: (event) {
+                if (homeSearchResult != null) {
+                  setState(() => homeSearchResult = null);
+                }
+                if (selectedBlock case final id?) {
+                  final tile = findBlockKeys[id]?.currentContext
+                      ?.findRenderObject();
+                  final tools = toolbarSurfaceKey.currentContext
+                      ?.findRenderObject();
+                  bool contains(RenderObject? box) =>
+                      box is RenderBox &&
+                      box.hasSize &&
+                      (Offset.zero & box.size).contains(
+                        box.globalToLocal(event.position),
+                      );
+                  if (!contains(tile) && !contains(tools)) {
+                    setState(() {
+                      selectedBlock = null;
+                      menu = PillMenu.root;
+                    });
+                  }
+                }
                 linkTapMayOpen =
                     MediaQuery.viewInsetsOf(context).bottom == 0 &&
                     !titleFocus.hasFocus &&
@@ -2079,9 +2335,9 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                 SliverPadding(
                                   padding: EdgeInsets.fromLTRB(
                                     horizontal,
-                                    28,
+                                    22,
                                     horizontal,
-                                    24,
+                                    16,
                                   ),
                                   sliver: SliverToBoxAdapter(
                                     child: Column(
@@ -2121,7 +2377,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                         ),
                                         Padding(
                                           padding: const EdgeInsets.only(
-                                            top: 12,
+                                            top: 8,
                                           ),
                                           child: Text(
                                             '${note.updatedAt <= note.createdAt ? 'Created' : 'Updated'} ${_timestamp(context, note.updatedAt <= note.createdAt ? note.createdAt : note.updatedAt)}',
@@ -2140,12 +2396,12 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                         ),
                                         if (note.labels.isNotEmpty)
                                           Padding(
-                                            padding: EdgeInsets.symmetric(
-                                              horizontal: 0,
-                                              vertical: 8,
+                                            padding: const EdgeInsets.only(
+                                              top: 8,
                                             ),
                                             child: Wrap(
                                               spacing: 6,
+                                              runSpacing: 4,
                                               children: note.labels
                                                   .map(
                                                     (l) => Chip(
@@ -2195,7 +2451,8 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                         ),
                                     itemCount: note.blocks.length,
                                     onReorderItem: (oldIndex, newIndex) {
-                                      if (!dragMotion.value.horizontal &&
+                                      if (oldIndex != newIndex &&
+                                          !dragMotion.value.horizontal &&
                                           !deleteHover &&
                                           !droppingDelete &&
                                           !copyHover &&
@@ -2223,178 +2480,231 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                                           ),
                                           child: IgnorePointer(
                                             ignoring: findOpen,
-                                            child: BlockEditorTile(
-                                              b: note.blocks[index],
-                                              noteId: note.id,
-                                              onCalendarReminder:
-                                                  ref
-                                                      .read(
-                                                        reminderServiceProvider,
-                                                      )
-                                                      .available
-                                                  ? (entry) => editReminder(
-                                                      context,
-                                                      workspace,
-                                                      note.id,
-                                                      ReminderTarget.calendar(
-                                                        block.id,
-                                                        entry,
-                                                        calendarTitle: block
-                                                            .calendar!
-                                                            .title,
-                                                      ),
-                                                    )
+                                            child: Semantics(
+                                              selected:
+                                                  selectedBlock == block.id
+                                                  ? true
                                                   : null,
-                                              previousTiffin:
-                                                  note.blocks[index].kind ==
-                                                          BlockKind.calendar &&
+                                              customSemanticsActions: {
+                                                _selectBlockAction: () =>
+                                                    _selectBlock(block.id),
+                                              },
+                                              child: DecoratedBox(
+                                                decoration: BoxDecoration(
+                                                  borderRadius:
+                                                      BorderRadius.circular(8),
+                                                  color:
+                                                      selectedBlock == block.id
+                                                      ? scheme.primary
+                                                            .withValues(
+                                                              alpha: .12,
+                                                            )
+                                                      : Colors.transparent,
+                                                ),
+                                                child: BlockEditorTile(
+                                                  b: note.blocks[index],
+                                                  noteId: note.id,
+                                                  onCalendarReminder:
+                                                      ref
+                                                          .read(
+                                                            reminderServiceProvider,
+                                                          )
+                                                          .available
+                                                      ? (entry) => editReminder(
+                                                          context,
+                                                          workspace,
+                                                          note.id,
+                                                          ReminderTarget.calendar(
+                                                            block.id,
+                                                            entry,
+                                                            calendarTitle: block
+                                                                .calendar!
+                                                                .title,
+                                                          ),
+                                                        )
+                                                      : null,
+                                                  previousTiffin:
+                                                      note.blocks[index].kind ==
+                                                              BlockKind
+                                                                  .calendar &&
+                                                          note
+                                                              .blocks[index]
+                                                              .calendar!
+                                                              .days
+                                                              .isEmpty
+                                                      ? _previousTiffin()
+                                                      : null,
+                                                  onCalendarChanged: (data) =>
+                                                      _updateCalendar(
+                                                        note.blocks[index].id,
+                                                        data,
+                                                      ),
+                                                  tableKey:
+                                                      tableKeys[note
+                                                          .blocks[index]
+                                                          .id],
+                                                  onTableChanged: (data) =>
+                                                      _updateTable(
+                                                        note.blocks[index].id,
+                                                        data,
+                                                      ),
+                                                  onTableSelectionChanged:
+                                                      (activate) {
+                                                        if (!mounted ||
+                                                            changing) {
+                                                          return;
+                                                        }
+                                                        final id = note
+                                                            .blocks[index]
+                                                            .id;
+                                                        setState(() {
+                                                          if (activate) {
+                                                            active = id;
+                                                            selectedBlock =
+                                                                null;
+                                                          }
+                                                        });
+                                                        _scheduleCaretReveal();
+                                                      },
+                                                  imageBusy:
+                                                      importingImage ==
+                                                      note.blocks[index].id,
+                                                  onImagePick: () => _pickImage(
+                                                    note.blocks[index].id,
+                                                  ),
+                                                  onImageSelect: () {
+                                                    FocusManager
+                                                        .instance
+                                                        .primaryFocus
+                                                        ?.unfocus();
+                                                    setState(() {
+                                                      active = block.id;
+                                                      selectedBlock = block.id;
+                                                      menu = PillMenu.root;
+                                                    });
+                                                  },
+                                                  index: index,
+                                                  followsHeading:
+                                                      index > 0 &&
+                                                      note
+                                                              .blocks[index - 1]
+                                                              .kind
+                                                              .headingLevel !=
+                                                          null,
+                                                  isLast:
+                                                      index ==
+                                                      note.blocks.length - 1,
+                                                  number: blockNumber(
+                                                    note.blocks,
+                                                    index,
+                                                  ),
+                                                  indent:
+                                                      listLayout.indents[index],
+                                                  markerGutter:
+                                                      listLayout.gutter,
+                                                  loginAutofocus:
+                                                      active ==
+                                                      note.blocks[index].id,
+                                                  loginCollapseToken:
+                                                      loginCollapseToken,
+                                                  onDetailsChanged: (data) =>
+                                                      _updateDetails(
+                                                        note.blocks[index].id,
+                                                        data,
+                                                      ),
+                                                  onLoginChanged: (data) =>
+                                                      _updateLogin(
+                                                        note.blocks[index].id,
+                                                        data,
+                                                      ),
+                                                  onLoginFieldFocus:
+                                                      (key, controller, focus) {
+                                                        if (!mounted) return;
+                                                        final id = note
+                                                            .blocks[index]
+                                                            .id;
+                                                        loginCaret = (
+                                                          id: id,
+                                                          key: key,
+                                                          controller:
+                                                              controller,
+                                                          focus: focus,
+                                                        );
+                                                        if (active != id ||
+                                                            selectedBlock !=
+                                                                null) {
+                                                          setState(() {
+                                                            active = id;
+                                                            selectedBlock =
+                                                                null;
+                                                          });
+                                                        }
+                                                        _scheduleCaretReveal();
+                                                      },
+                                                  color: color,
+                                                  showPlaceholder:
                                                       note
                                                           .blocks[index]
-                                                          .calendar!
-                                                          .days
-                                                          .isEmpty
-                                                  ? _previousTiffin()
-                                                  : null,
-                                              onCalendarChanged: (data) =>
-                                                  _updateCalendar(
-                                                    note.blocks[index].id,
-                                                    data,
-                                                  ),
-                                              tableKey:
-                                                  tableKeys[note
-                                                      .blocks[index]
-                                                      .id],
-                                              onTableChanged: (data) =>
-                                                  _updateTable(
-                                                    note.blocks[index].id,
-                                                    data,
-                                                  ),
-                                              onTableSelectionChanged:
-                                                  (activate) {
-                                                    if (!mounted || changing) {
-                                                      return;
-                                                    }
+                                                          .text
+                                                          .isEmpty &&
+                                                      [
+                                                        BlockKind.paragraph,
+                                                        BlockKind.heading1,
+                                                        BlockKind.heading2,
+                                                        BlockKind.heading3,
+                                                        BlockKind.code,
+                                                        BlockKind.quote,
+                                                        BlockKind.callout,
+                                                      ].contains(
+                                                        note.blocks[index].kind,
+                                                      ),
+                                                  controller:
+                                                      controllers[note
+                                                          .blocks[index]
+                                                          .id]!,
+                                                  focusNode:
+                                                      focuses[note
+                                                          .blocks[index]
+                                                          .id]!,
+                                                  scrollController:
+                                                      scrolls[note
+                                                          .blocks[index]
+                                                          .id]!,
+                                                  editorKey:
+                                                      editorKeys[note
+                                                          .blocks[index]
+                                                          .id]!,
+                                                  selectionControls:
+                                                      selectionControls[note
+                                                          .blocks[index]
+                                                          .id]!,
+                                                  onTapOutside: () {
                                                     final id =
                                                         note.blocks[index].id;
-                                                    setState(() {
-                                                      if (activate) active = id;
-                                                    });
-                                                    _scheduleCaretReveal();
-                                                  },
-                                              imageBusy:
-                                                  importingImage ==
-                                                  note.blocks[index].id,
-                                              onImagePick: () => _pickImage(
-                                                note.blocks[index].id,
-                                              ),
-                                              onImageSelect: () {
-                                                FocusManager
-                                                    .instance
-                                                    .primaryFocus
-                                                    ?.unfocus();
-                                                setState(() {
-                                                  active =
-                                                      note.blocks[index].id;
-                                                  menu = PillMenu.root;
-                                                });
-                                              },
-                                              index: index,
-                                              isLast:
-                                                  index ==
-                                                  note.blocks.length - 1,
-                                              number: blockNumber(
-                                                note.blocks,
-                                                index,
-                                              ),
-                                              indent: listLayout.indents[index],
-                                              markerGutter: listLayout.gutter,
-                                              loginAutofocus:
-                                                  active ==
-                                                  note.blocks[index].id,
-                                              loginCollapseToken:
-                                                  loginCollapseToken,
-                                              onDetailsChanged: (data) =>
-                                                  _updateDetails(
-                                                    note.blocks[index].id,
-                                                    data,
-                                                  ),
-                                              onLoginChanged: (data) =>
-                                                  _updateLogin(
-                                                    note.blocks[index].id,
-                                                    data,
-                                                  ),
-                                              onLoginFieldFocus:
-                                                  (key, controller, focus) {
-                                                    if (!mounted) return;
-                                                    final id =
-                                                        note.blocks[index].id;
-                                                    loginCaret = (
-                                                      id: id,
-                                                      key: key,
-                                                      controller: controller,
-                                                      focus: focus,
+                                                    final controller =
+                                                        controllers[id]!;
+                                                    _collapseSelection(
+                                                      controller,
                                                     );
-                                                    if (active != id) {
-                                                      setState(
-                                                        () => active = id,
-                                                      );
-                                                    }
-                                                    _scheduleCaretReveal();
+                                                    focuses[id]?.unfocus();
+                                                    _resetEditingTools();
                                                   },
-                                              color: color,
-                                              showPlaceholder:
-                                                  note
-                                                      .blocks[index]
-                                                      .text
-                                                      .isEmpty &&
-                                                  [
-                                                    BlockKind.paragraph,
-                                                    BlockKind.heading1,
-                                                    BlockKind.heading2,
-                                                    BlockKind.heading3,
-                                                    BlockKind.code,
-                                                    BlockKind.quote,
-                                                    BlockKind.callout,
-                                                  ].contains(
-                                                    note.blocks[index].kind,
-                                                  ),
-                                              controller:
-                                                  controllers[note
-                                                      .blocks[index]
-                                                      .id]!,
-                                              focusNode:
-                                                  focuses[note
-                                                      .blocks[index]
-                                                      .id]!,
-                                              scrollController:
-                                                  scrolls[note
-                                                      .blocks[index]
-                                                      .id]!,
-                                              editorKey:
-                                                  editorKeys[note
-                                                      .blocks[index]
-                                                      .id]!,
-                                              selectionControls:
-                                                  selectionControls[note
-                                                      .blocks[index]
-                                                      .id]!,
-                                              onTapOutside: () {
-                                                final id =
-                                                    note.blocks[index].id;
-                                                final controller =
-                                                    controllers[id]!;
-                                                _collapseSelection(controller);
-                                                focuses[id]?.unfocus();
-                                                _resetEditingTools();
-                                              },
-                                              onChecked: (value) {
-                                                final blocks = [...note.blocks];
-                                                blocks[index] = blocks[index]
-                                                    .copyWith(checked: value);
-                                                _edit(
-                                                  note.copyWith(blocks: blocks),
-                                                );
-                                              },
+                                                  onChecked: (value) {
+                                                    final blocks = [
+                                                      ...note.blocks,
+                                                    ];
+                                                    blocks[index] =
+                                                        blocks[index].copyWith(
+                                                          checked: value,
+                                                        );
+                                                    _edit(
+                                                      note.copyWith(
+                                                        blocks: blocks,
+                                                      ),
+                                                    );
+                                                  },
+                                                ),
+                                              ),
                                             ),
                                           ),
                                         ),
@@ -2501,8 +2811,15 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     final at = note.blocks.indexWhere((b) => b.id == active);
     final previous = at > 0 ? _previousSibling(at) : -1;
     final next = at < 0 ? note.blocks.length : subtreeEnd(note.blocks, at);
+    final selection = editingController?.selection;
     return FormattingToolbar(
       surfaceKey: toolbarSurfaceKey,
+      blockSelected: at >= 0 && selectedBlock == active,
+      textSelected:
+          editingFocus?.hasFocus == true &&
+          selection != null &&
+          selection.isValid &&
+          !selection.isCollapsed,
       menu:
           menu.isTableMenu &&
               (at < 0 || note.blocks[at].kind != BlockKind.table)
@@ -2525,6 +2842,10 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       tableCellSelected: tableEditor?.hasCell == true,
       tableActions: _tableActions(),
       onMenu: _showMenu,
+      onBack: _backMenu,
+      onClose: _resetEditingTools,
+      pickerGroup: _pickerGroup,
+      onPickerGroup: (group) => setState(() => _pickerGroup = group),
       enabled: at >= 0,
       activeKind: at < 0 ? null : note.blocks[at].kind,
       onKind: (kind) {
@@ -2635,6 +2956,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         }
       },
       onCopyBlock: active == null ? null : () => _copyBlock(active!),
+      onDuplicateBlock: at < 0 ? null : () => _duplicateBlock(at),
       onMergePrevious: canMergeBlocks(note.blocks, at - 1)
           ? () => _mergeBlock(at - 1)
           : null,
@@ -2681,6 +3003,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       onDone: () {
         _resetEditingTools();
         setState(() {
+          selectedBlock = null;
           loginCollapseToken++;
           tableEditor?.finishEditing();
         });
@@ -2691,11 +3014,30 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
   }
 
   void _showMenu(PillMenu next) {
+    if (next == menu) return;
+    if (menu == PillMenu.root) {
+      _menuHistory.clear();
+      _pickerGroup = null;
+    }
+    _menuHistory.add(menu);
     setState(() {
       menu = next;
       slash = null;
     });
     if (next.isGridMenu) _scheduleCaretReveal();
+  }
+
+  void _backMenu() {
+    if (menu == PillMenu.root) return;
+    final previous = _menuHistory.isEmpty
+        ? menu.parent
+        : _menuHistory.removeLast();
+    if (previous == PillMenu.root) {
+      _resetEditingTools();
+      return;
+    }
+    setState(() => menu = previous);
+    if (previous.isGridMenu) _scheduleCaretReveal();
   }
 
   Future<void> _chooseMergeEnd(int first) async {
@@ -3048,8 +3390,19 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     copyHover = next.copy;
   }
 
+  void _selectBlock(String id) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      active = id;
+      selectedBlock = id;
+      menu = PillMenu.root;
+      slash = null;
+    });
+  }
+
   void _endDrag() {
     final id = draggingId;
+    final hold = dragMotion.value.axis == BlockDragAxis.undecided;
     final remove = deleteHover || droppingDelete;
     final copy = !remove && (copyHover || droppingCopy);
     droppingDelete = remove;
@@ -3059,16 +3412,18 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       deleteHover = false;
       copyHover = false;
     });
-    if (id == null || (!remove && !copy)) return;
+    if (id == null) return;
+    if (hold && !remove && !copy) {
+      _selectBlock(id);
+      return;
+    }
+    if (!remove && !copy) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       if (copy) {
         _copyBlock(id, copyPlainText: true);
       } else {
-        _removeBlock(id, focusAfter: false);
-        FocusManager.instance.primaryFocus?.unfocus();
-        blockNotice = 'Block deleted';
-        _showBlockNotice();
+        _removeBlock(id);
       }
     });
   }
@@ -3129,8 +3484,7 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
       }
     }
     if (!mounted || ref.read(notesProvider.notifier).owner != workspace) return;
-    blockNotice = notice;
-    _showBlockNotice();
+    _showBlockNotice(notice, canPaste: true);
   }
 
   Future<void> _pickImage(String id) async {
@@ -3198,6 +3552,31 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
         });
       }
     }
+  }
+
+  void _duplicateBlock(int at) {
+    final blocks = [...note.blocks];
+    final end = subtreeEnd(blocks, at);
+    final copies = BlockCopy(
+      workspace,
+      jsonEncode(
+        blocks.sublist(at, end).map((block) => block.toJson()).toList(),
+      ),
+    ).instantiate(blocks[at].depth);
+    blocks.insertAll(end, copies);
+    _edit(note.copyWith(blocks: blocks));
+    _selectBlock(copies.first.id);
+    final id = copies.first.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || selectedBlock != id) return;
+      final target = findBlockKeys[id]?.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(
+          target,
+          duration: const Duration(milliseconds: 160),
+        );
+      }
+    });
   }
 
   void _pasteBlock() {
@@ -3287,9 +3666,13 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
     if (showBlockNotice && mounted) setState(() => showBlockNotice = false);
   }
 
-  void _showBlockNotice() {
+  void _showBlockNotice(String message, {bool canPaste = false}) {
     blockNoticeTimer?.cancel();
-    setState(() => showBlockNotice = true);
+    setState(() {
+      blockNotice = message;
+      blockNoticeCanPaste = canPaste;
+      showBlockNotice = true;
+    });
     // Unlike an action SnackBar, this notice always expires, including with
     // Android accessibility enabled. The permanent app-bar Undo stays available.
     blockNoticeTimer = Timer(const Duration(seconds: 3), () {
@@ -3323,18 +3706,100 @@ class _NoteEditorState extends ConsumerState<NoteEditor>
                     ),
                   ),
                   TextButton(
-                    onPressed: blockNotice == 'Block copied'
+                    onPressed: blockNoticeCanPaste
                         ? _pasteBlock
                         : () => _history(true),
-                    child: Text(
-                      blockNotice == 'Block copied' ? 'Paste' : 'Undo',
-                    ),
+                    child: Text(blockNoticeCanPaste ? 'Paste' : 'Undo'),
                   ),
                 ],
               ),
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _NoteOptionsGrid extends PopupMenuEntry<String> {
+  const _NoteOptionsGrid({super.key, required this.remindersAvailable});
+  final bool remindersAvailable;
+
+  @override
+  double get height => 114;
+
+  @override
+  bool represents(String? value) => false;
+
+  @override
+  State<_NoteOptionsGrid> createState() => _NoteOptionsGridState();
+}
+
+class _NoteOptionsGridState extends State<_NoteOptionsGrid> {
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final style = TextButton.styleFrom(
+      minimumSize: const Size(0, 52),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+      backgroundColor: colors.surfaceContainer,
+      disabledBackgroundColor: colors.surfaceContainer,
+      foregroundColor: colors.onSurface,
+      textStyle: theme.textTheme.labelMedium,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+    );
+
+    Widget shortcut(
+      String value,
+      String title,
+      IconData icon, {
+      bool enabled = true,
+    }) => TextButton(
+      style: style,
+      onPressed: enabled ? () => Navigator.pop(context, value) : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, size: 18, color: enabled ? colors.primary : null),
+          const SizedBox(height: 4),
+          Text(title, textAlign: TextAlign.center),
+        ],
+      ),
+    );
+
+    Widget pair(Widget first, Widget second) => IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: first),
+          const SizedBox(width: 6),
+          Expanded(child: second),
+        ],
+      ),
+    );
+
+    return Padding(
+      padding: const EdgeInsets.all(2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          pair(
+            shortcut('find', 'Find in note', Icons.search_rounded),
+            shortcut('labels', 'Edit labels', Icons.label_outline_rounded),
+          ),
+          const SizedBox(height: 6),
+          pair(
+            shortcut(
+              'reminders',
+              'Reminders',
+              Icons.notifications_none_rounded,
+              enabled: widget.remindersAvailable,
+            ),
+            shortcut('backlinks', 'Backlinks', Icons.link_rounded),
+          ),
+        ],
       ),
     );
   }

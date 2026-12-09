@@ -22,6 +22,7 @@ final StateNotifierProvider<NotesController, List<Note>> notesProvider =
         ref.watch(localStoreProvider),
         onHistoryChanged: () => ref.read(historyEpochProvider.notifier).state++,
         trashRetentionDays: () => ref.read(trashRetentionProvider),
+        defaultAccent: () => ref.read(accentColorProvider),
         reconcileReminders: (owner, before, after) async {
           try {
             final service = ref.read(reminderServiceProvider);
@@ -75,6 +76,8 @@ class NotesController extends StateNotifier<List<Note>> {
   String? _lastHistoryPayload;
   int _protectionGeneration = 0, _durableProtectionGeneration = 0;
   final int Function()? trashRetentionDays;
+  final String Function()? defaultAccent;
+  String get creationColor => defaultAccent?.call() ?? 'violet';
   final Future<void> Function(String owner, String id)? forgetLockedCardTags;
   final Future<void> Function(String owner, Note? before, Note after)?
   reconcileReminders;
@@ -82,6 +85,7 @@ class NotesController extends StateNotifier<List<Note>> {
     this.store, {
     this.onHistoryChanged,
     this.trashRetentionDays,
+    this.defaultAccent,
     this.forgetLockedCardTags,
     this.reconcileReminders,
   }) : super([]);
@@ -238,6 +242,7 @@ class NotesController extends StateNotifier<List<Note>> {
 
   Future<Note> create({List<String> labels = const []}) async {
     final n = Note(
+      color: creationColor,
       labels: labels
           .map((s) => s.trim())
           .where((s) => s.isNotEmpty)

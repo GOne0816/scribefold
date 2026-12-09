@@ -262,7 +262,7 @@ void main() {
     'block types no longer offer the redundant line-break command',
     (tester) async {
       await open(tester, Note(title: 'Simple block types'));
-      await tapPill(tester, 'Block type');
+      await tapPill(tester, 'Add content to note');
       expect(find.byTooltip('New line in block'), findsNothing);
       expect(find.byTooltip('Text'), findsOneWidget);
       expect(field(tester).focusNode.hasFocus, true);

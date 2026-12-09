@@ -9,6 +9,8 @@ import 'package:scribefold/features/settings/preferences.dart';
 
 import 'ui_test.dart' show MemoryLocalStore;
 
+import 'fixed_time.dart';
+
 void main() {
   testWidgets('import system clipboard into an empty note and Undo', (
     tester,
@@ -42,14 +44,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Import here'));
     await tester.pumpAndSettle();
-    for (final label in [
-      'Block actions',
-      'Copy and paste',
-      'Paste formatted text',
-    ]) {
-      await tester.tap(find.byTooltip(label));
-      await tester.pumpAndSettle();
-    }
+    await tapPill(tester, 'Paste formatted text');
     final blocks = container.read(notesProvider).single.blocks;
     expect(blocks.map((b) => b.kind), [
       BlockKind.heading2,

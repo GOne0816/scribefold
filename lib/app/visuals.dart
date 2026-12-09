@@ -7,7 +7,21 @@ abstract final class NexaUi {
   static const blockRadius = 20.0;
   static const sheetRadius = 28.0;
   static const controlSize = 48.0;
+  static const toolbarControlSize = 44.0;
   static const iconSize = 20.0;
+  static const noteActionShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(14)),
+  );
+  static ButtonStyle toolbarIconStyle({
+    required Color foreground,
+    Color? fill,
+  }) => IconButton.styleFrom(
+    foregroundColor: foreground,
+    backgroundColor: fill,
+    padding: EdgeInsets.zero,
+    shape: noteActionShape,
+  );
+
   static InputDecoration fieldDecoration(
     BuildContext context, {
     String? hintText,
@@ -45,6 +59,86 @@ abstract final class NexaUi {
   }
 }
 
+class NexaToolbarIconButton extends StatelessWidget {
+  const NexaToolbarIconButton({
+    super.key,
+    required this.label,
+    required this.icon,
+    required this.onPressed,
+    required this.foreground,
+    this.fill,
+    this.width = NexaUi.toolbarControlSize,
+  });
+
+  final String label;
+  final IconData icon;
+  final VoidCallback? onPressed;
+  final Color foreground;
+  final Color? fill;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: NexaUi.toolbarControlSize,
+    child: IconButton(
+      tooltip: label,
+      icon: Icon(icon, size: NexaUi.iconSize),
+      style: NexaUi.toolbarIconStyle(foreground: foreground, fill: fill),
+      onPressed: onPressed,
+    ),
+  );
+}
+
+/// Both note actions reserve the width of the longer label at any text size.
+class NexaNoteAction extends StatelessWidget {
+  final VoidCallback onPressed;
+  final bool inserting;
+  const NexaNoteAction({
+    super.key,
+    required this.onPressed,
+    this.inserting = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+
+    Widget content(IconData icon, String label, {TextStyle? textStyle}) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 23),
+        const SizedBox(width: 8),
+        Text(label, style: textStyle),
+      ],
+    );
+
+    return FloatingActionButton.extended(
+      heroTag: inserting ? null : 'create-note',
+      tooltip: inserting ? 'Add content to note' : 'Create a note',
+      backgroundColor: inserting ? Colors.transparent : null,
+      foregroundColor: inserting ? colors.primary : null,
+      extendedPadding: const EdgeInsetsDirectional.fromSTEB(16, 0, 20, 0),
+      onPressed: onPressed,
+      label: IndexedStack(
+        index: inserting ? 1 : 0,
+        alignment: Alignment.center,
+        children: [
+          content(Icons.edit_note_rounded, 'New note'),
+          content(
+            Icons.add_rounded,
+            'Insert',
+            textStyle: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class NexaPanel extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -74,16 +168,22 @@ class NexaSheetHeader extends StatelessWidget {
   final IconData? leadingIcon;
   final bool enabled;
   final VoidCallback? onClose, onBack;
+  final ButtonStyle? closeStyle;
+  final double leadingIconSize;
+  final Widget? action;
   const NexaSheetHeader({
     super.key,
     required this.title,
     this.subtitle,
     this.leadingIcon,
+    this.leadingIconSize = 22,
     this.onClose,
     this.onBack,
     this.closeLabel = 'Close',
+    this.closeStyle,
     this.backLabel = 'Back',
     this.enabled = true,
+    this.action,
   });
   @override
   Widget build(BuildContext context) => Column(
@@ -100,7 +200,7 @@ class NexaSheetHeader extends StatelessWidget {
           if (leadingIcon != null) ...[
             Icon(
               leadingIcon,
-              size: 22,
+              size: leadingIconSize,
               color: Theme.of(context).colorScheme.primary,
             ),
             const SizedBox(width: 10),
@@ -108,8 +208,10 @@ class NexaSheetHeader extends StatelessWidget {
           Expanded(
             child: Text(title, style: Theme.of(context).textTheme.titleLarge),
           ),
+          ?action,
           IconButton(
             tooltip: closeLabel,
+            style: closeStyle,
             onPressed: enabled ? onClose : null,
             icon: const Icon(Icons.close_rounded, size: 20),
           ),

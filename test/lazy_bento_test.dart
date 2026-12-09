@@ -318,6 +318,9 @@ void main() {
       await launch(tester, [wallet, short, explicitWide]);
       Size tile(Note note) =>
           tester.getSize(find.byKey(ValueKey('note-tile-${note.id}')));
+      expect(tile(short).height, lessThan(135));
+      expect(tile(wallet).height, greaterThan(tile(short).height));
+      expect(tile(explicitWide).height, greaterThanOrEqualTo(144));
       expect(tile(wallet).width, tile(short).width);
       expect(tile(wallet).width, lessThan(220));
       expect(tile(explicitWide).width, greaterThan(tile(wallet).width * 2));

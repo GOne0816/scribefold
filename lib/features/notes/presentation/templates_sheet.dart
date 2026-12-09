@@ -198,7 +198,7 @@ class _TemplatesSheetState extends ConsumerState<TemplatesSheet> {
           LibraryManagementHeader(
             title: 'Templates',
             subtitle: 'Saved on this device for this account.',
-            icon: Icons.dashboard_customize_outlined,
+            icon: Icons.dashboard_outlined,
             closeLabel: 'Close templates',
             searchHint: 'Find a template',
             onSearch: (v) => setState(() => query = v.trim().toLowerCase()),

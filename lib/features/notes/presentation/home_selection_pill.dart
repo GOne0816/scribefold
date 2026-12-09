@@ -70,18 +70,6 @@ class HomeSelectionPill extends StatelessWidget {
                 allPinned ? Icons.push_pin_rounded : Icons.push_pin_outlined,
                 () => onAction('pin'),
               ),
-              if (!lockedOnly)
-                action(
-                  'Lock notes',
-                  Icons.lock_outline_rounded,
-                  () => onAction('lock'),
-                ),
-              if (!lockedOnly)
-                action(
-                  'Labels',
-                  Icons.label_outline_rounded,
-                  () => onAction('labels'),
-                ),
               action(
                 archived ? 'Unarchive' : 'Archive',
                 archived ? Icons.unarchive_outlined : Icons.archive_outlined,
@@ -91,16 +79,6 @@ class HomeSelectionPill extends StatelessWidget {
                 'Move to Trash',
                 Icons.delete_outline_rounded,
                 () => onAction('delete'),
-              ),
-              action(
-                'Accent color',
-                Icons.palette_outlined,
-                () => onMenu(SelectionMenu.colors),
-              ),
-              action(
-                'Resize cards',
-                Icons.aspect_ratio_rounded,
-                () => onMenu(SelectionMenu.sizes),
               ),
             ],
             SelectionMenu.colors => <Widget>[
@@ -145,70 +123,131 @@ class HomeSelectionPill extends StatelessWidget {
                 ),
             ],
           };
+    final root = trashed || menu == SelectionMenu.actions;
+    final controls = working
+        ? const SizedBox.square(
+            dimension: NexaUi.controlSize,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
+          )
+        : root
+        ? action('Clear selection', Icons.close_rounded, onClear)
+        : action(
+            'Back to selection actions',
+            Icons.arrow_back_rounded,
+            () => onMenu(SelectionMenu.actions),
+          );
+    final rail = SingleChildScrollView(
+      key: ValueKey(menu),
+      scrollDirection: Axis.horizontal,
+      child: Row(children: items),
+    );
     return Container(
       key: const ValueKey('home-selection-pill'),
-      padding: const EdgeInsets.all(6),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
       decoration: NexaUi.pillDecoration(context),
-      child: Row(
-        children: [
-          Badge(
-            label: Semantics(
-              label: '$count notes selected',
-              child: Text('$count'),
-            ),
-            backgroundColor: scheme.primary,
-            textColor: scheme.onPrimary,
-            child: working
-                ? const SizedBox.square(
-                    dimension: 48,
-                    child: Center(
-                      child: SizedBox.square(
-                        dimension: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final showLabel = constraints.maxWidth >= 324;
+          return Row(
+            children: [
+              controls,
+              SizedBox(
+                width: showLabel ? 80 : 32,
+                child: Semantics(
+                  label: count == 1
+                      ? '1 note selected'
+                      : '$count notes selected',
+                  excludeSemantics: true,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$count',
+                          style: TextStyle(
+                            color: scheme.primary,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (showLabel)
+                          Text(
+                            ' selected',
+                            style: TextStyle(color: scheme.onSurfaceVariant),
+                          ),
+                      ],
                     ),
-                  )
-                : menu == SelectionMenu.actions
-                ? action('Clear selection', Icons.close_rounded, onClear)
-                : action(
-                    'Back to selection actions',
-                    Icons.keyboard_double_arrow_left_rounded,
-                    () => onMenu(SelectionMenu.actions),
-                  ),
-          ),
-          Container(
-            width: 1,
-            height: 22,
-            margin: const EdgeInsets.symmetric(horizontal: 5),
-            color: scheme.primary.withValues(alpha: .25),
-          ),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: ShaderMask(
-                blendMode: BlendMode.dstIn,
-                shaderCallback: (bounds) => const LinearGradient(
-                  colors: [
-                    Colors.transparent,
-                    Colors.white,
-                    Colors.white,
-                    Colors.transparent,
-                  ],
-                  stops: [0, .05, .95, 1],
-                ).createShader(bounds),
-                child: PillMenuTransition(
-                  child: SingleChildScrollView(
-                    key: ValueKey('selection-${menu.name}'),
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(children: items),
                   ),
                 ),
               ),
-            ),
-          ),
-        ],
+              Expanded(child: root ? rail : PillMenuTransition(child: rail)),
+              if (root && !trashed)
+                SizedBox.square(
+                  dimension: NexaUi.controlSize,
+                  child: PopupMenuButton<String>(
+                    tooltip: 'More selection actions',
+                    enabled: enabled,
+                    icon: const Icon(Icons.more_horiz_rounded),
+                    iconSize: NexaUi.iconSize,
+                    shape: NexaUi.noteActionShape,
+                    onSelected: (action) {
+                      switch (action) {
+                        case 'colors':
+                          onMenu(SelectionMenu.colors);
+                        case 'sizes':
+                          onMenu(SelectionMenu.sizes);
+                        default:
+                          onAction(action);
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      if (!lockedOnly) ...[
+                        _moreItem(
+                          'labels',
+                          'Labels',
+                          Icons.label_outline_rounded,
+                        ),
+                        _moreItem(
+                          'lock',
+                          'Lock notes',
+                          Icons.lock_outline_rounded,
+                        ),
+                      ],
+                      _moreItem(
+                        'colors',
+                        'Accent color',
+                        Icons.palette_outlined,
+                      ),
+                      _moreItem(
+                        'sizes',
+                        'Resize cards',
+                        Icons.aspect_ratio_rounded,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
 }
+
+PopupMenuItem<String> _moreItem(String value, String label, IconData icon) =>
+    PopupMenuItem<String>(
+      value: value,
+      child: Row(
+        children: [
+          Icon(icon, size: NexaUi.iconSize),
+          const SizedBox(width: 12),
+          Flexible(child: Text(label)),
+        ],
+      ),
+    );

@@ -31,13 +31,11 @@ class BlockListLayout {
     required TextScaler scaler,
     required TextDirection direction,
   }) {
-    final defaultGutter = fontSize == 16 ? 32.0 : 24.0;
-    if (blocks.every(
-      (block) =>
-          block.depth == 0 &&
-          block.kind != BlockKind.numbered &&
-          block.kind != BlockKind.bullet,
-    )) {
+    final defaultGutter = math.max(
+      fontSize == 16 ? 32.0 : 24.0,
+      checkboxGutter(fontSize, scaler),
+    );
+    if (blocks.every((block) => block.depth == 0 && !isList(block.kind))) {
       return BlockListLayout(defaultGutter, List.filled(blocks.length, 0.0));
     }
 
@@ -60,7 +58,10 @@ class BlockListLayout {
       textDirection: direction,
       textScaler: scaler,
     )..layout();
-    final gutter = math.max(defaultGutter, painter.width.ceilToDouble() + 8);
+    final gutter = math.max(
+      defaultGutter,
+      painter.width.ceilToDouble() + checkboxGap(fontSize, scaler),
+    );
     painter.dispose();
     final minimumText = scaler.scale(fontSize * 4).clamp(72.0, 128.0);
     final limit = (width - gutter - minimumText).clamp(
@@ -78,19 +79,13 @@ class BlockListLayout {
       var textChild = false;
       if (parents.isNotEmpty) {
         final parent = parents.last;
-        final step = blocks[parent].kind == BlockKind.checklist
-            ? checkboxGutter(fontSize, scaler)
-            : gutter;
-        left =
-            indents[parent] +
-            step +
-            gutter * (block.depth - blocks[parent].depth - 1);
+        left = indents[parent] + gutter * (block.depth - blocks[parent].depth);
         textChild = isList(blocks[parent].kind) && !isList(block.kind);
       }
       // Deep lists compress only their indentation on a narrow screen. A plain
       // child still aligns with its parent's text, and marker digits never wrap.
       indents.add(
-        left.clamp(0.0, textChild ? limit + gutter + 10 : limit).toDouble(),
+        left.clamp(0.0, textChild ? limit + gutter : limit).toDouble(),
       );
       parents.add(i);
     }
@@ -101,7 +96,9 @@ class BlockListLayout {
   static double checkboxSize(double fontSize, TextScaler scaler) =>
       scaler.scale(fontSize * 1.375);
   static double checkboxGutter(double fontSize, TextScaler scaler) =>
-      checkboxSize(fontSize, scaler) + scaler.scale(fontSize * .5);
+      checkboxSize(fontSize, scaler) + checkboxGap(fontSize, scaler);
+  static double checkboxGap(double fontSize, TextScaler scaler) =>
+      scaler.scale(fontSize * .5);
   static double checkboxSpacing(double fontSize, TextScaler scaler) =>
       scaler.scale(fontSize * .1875);
 
@@ -127,13 +124,16 @@ class BlockListMarker extends StatelessWidget {
     if (block.kind == BlockKind.bullet) {
       final scaler = MediaQuery.textScalerOf(context);
       final diameter = scaler.scale(fontSize * .34);
+      final markerInset =
+          BlockListLayout.checkboxGap(fontSize, scaler) +
+          (BlockListLayout.checkboxSize(fontSize, scaler) - diameter) / 2;
       return SizedBox(
         width: gutter,
         height: scaler.scale(fontSize) * 1.4,
         child: Padding(
-          padding: const EdgeInsets.only(right: 8),
+          padding: EdgeInsetsDirectional.only(end: markerInset),
           child: Align(
-            alignment: Alignment.centerRight,
+            alignment: AlignmentDirectional.centerEnd,
             child: Container(
               key: ValueKey('bullet-dot-${block.id}'),
               width: diameter,
@@ -150,11 +150,16 @@ class BlockListMarker extends StatelessWidget {
     return SizedBox(
       width: gutter,
       child: Padding(
-        padding: const EdgeInsets.only(right: 8),
+        padding: EdgeInsetsDirectional.only(
+          end: BlockListLayout.checkboxGap(
+            fontSize,
+            MediaQuery.textScalerOf(context),
+          ),
+        ),
         child: Text(
           '$number.',
           key: ValueKey('number-${block.id}'),
-          textAlign: TextAlign.right,
+          textAlign: TextAlign.end,
           maxLines: 1,
           style: TextStyle(
             fontFamily: 'Roboto',

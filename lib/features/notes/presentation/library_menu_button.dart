@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../app/theme.dart';
+import '../../../app/visuals.dart';
 
 class LibraryMenuButton extends StatelessWidget {
   const LibraryMenuButton({
@@ -37,8 +38,8 @@ class LibraryMenuButton extends StatelessWidget {
           selected: selected,
           child: Row(
             children: [
-              Icon(icon, color: color, size: 18),
-              const SizedBox(width: 10),
+              Icon(icon, color: color, size: NexaUi.iconSize),
+              const SizedBox(width: 11),
               Expanded(
                 child: Text(
                   label,
@@ -49,39 +50,47 @@ class LibraryMenuButton extends StatelessWidget {
                   ),
                 ),
               ),
-              if (selected) Icon(Icons.check_rounded, size: 16, color: color),
+              if (selected)
+                Icon(Icons.check_rounded, size: NexaUi.iconSize, color: color),
             ],
           ),
         ),
       );
     }
 
-    return PopupMenuButton<String>(
-      tooltip: 'Library tools',
-      icon: const Icon(Icons.auto_stories_outlined, size: 22),
-      enabled: enabled,
-      onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
-      onSelected: onSelected,
-      style: IconButton.styleFrom(foregroundColor: colors.primary),
-      position: PopupMenuPosition.under,
-      offset: const Offset(0, 4),
-      constraints: const BoxConstraints(minWidth: 208, maxWidth: 252),
-      clipBehavior: Clip.antiAlias,
-      menuPadding: const EdgeInsets.all(6),
-      color: colors.surfaceContainerHigh,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(noteCardCornerRadius),
-        side: BorderSide(color: colors.outlineVariant),
+    return SizedBox.square(
+      dimension: NexaUi.toolbarControlSize,
+      child: PopupMenuButton<String>(
+        tooltip: 'Library tools',
+        icon: const Icon(Icons.menu_book_rounded, size: NexaUi.iconSize),
+        padding: EdgeInsets.zero,
+        enabled: enabled,
+        onOpened: () => FocusManager.instance.primaryFocus?.unfocus(),
+        onSelected: onSelected,
+        style: NexaUi.toolbarIconStyle(
+          foreground: colors.primary,
+          fill: colors.surfaceContainer,
+        ),
+        position: PopupMenuPosition.under,
+        offset: const Offset(0, 4),
+        constraints: const BoxConstraints(minWidth: 208, maxWidth: 252),
+        clipBehavior: Clip.antiAlias,
+        menuPadding: const EdgeInsets.all(6),
+        color: colors.surfaceContainerHigh,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(noteCardCornerRadius),
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        itemBuilder: (_) => [
+          if (canUseTemplates)
+            item('templates', 'Templates', Icons.dashboard_outlined),
+          item('labels', 'Manage labels', Icons.label_outline_rounded),
+          item('views', 'Saved views', Icons.bookmark_border_rounded),
+          const PopupMenuDivider(height: 10),
+          for (final folder in _folders)
+            item(folder.label, folder.label, folder.icon),
+        ],
       ),
-      itemBuilder: (_) => [
-        if (canUseTemplates)
-          item('templates', 'Templates', Icons.dashboard_customize_outlined),
-        item('labels', 'Manage labels', Icons.label_outline_rounded),
-        item('views', 'Saved views', Icons.bookmark_border_rounded),
-        const PopupMenuDivider(height: 10),
-        for (final folder in _folders)
-          item(folder.label, folder.label, folder.icon),
-      ],
     );
   }
 }

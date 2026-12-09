@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 class NoteCheckbox extends StatelessWidget {
   final bool checked;
   final ValueChanged<bool?>? onChanged;
-  final double width, height, size;
+  final double width, height, size, trailingGap;
   const NoteCheckbox({
     super.key,
     required this.checked,
@@ -13,6 +13,7 @@ class NoteCheckbox extends StatelessWidget {
     this.width = 30,
     this.height = 22.4,
     this.size = 22,
+    this.trailingGap = 0,
   });
 
   @override
@@ -36,7 +37,15 @@ class NoteCheckbox extends StatelessWidget {
           ? Icon(Icons.check_rounded, size: size * .75, color: colors.onPrimary)
           : null,
     );
-    final visual = Align(alignment: Alignment.centerLeft, child: mark);
+    final visual = trailingGap == 0
+        ? Align(alignment: AlignmentDirectional.centerStart, child: mark)
+        : Padding(
+            padding: EdgeInsetsDirectional.only(end: trailingGap),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: mark,
+            ),
+          );
     return Semantics(
       checked: checked,
       label: onChanged == null
