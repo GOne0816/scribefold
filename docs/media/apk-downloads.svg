@@ -14,12 +14,13 @@
 <path d="M 66 120.00 H 860" stroke="#413852"/>
 <text x="54" y="120.00" dy=".34em" text-anchor="end" class="muted axis">5</text>
 
-<rect x="292.20" y="234" width="24.00" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-08: 0 APK downloads</title></rect>
-<rect x="451.00" y="189.60" width="24.00" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-09: 2 APK downloads</title></rect>
-<rect x="609.80" y="120.00" width="24.00" height="116.00" rx="2" fill="#b9a4ff"><title>2026-12-10: 5 APK downloads</title></rect>
-<rect x="768.60" y="212.80" width="24.00" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-11: 1 APK downloads</title></rect>
-<text x="145.40" y="261" text-anchor="middle" class="muted axis">7 Dec</text>
-<text x="463.00" y="261" text-anchor="middle" class="muted axis">9 Dec</text>
-<text x="780.60" y="261" text-anchor="middle" class="muted axis">11 Dec</text>
-<text x="41" y="291" class="muted" font-size="12">Snapshotted 11 Dec (IST)</text>
+<rect x="252.50" y="234" width="24.00" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-08: 0 APK downloads</title></rect>
+<rect x="384.83" y="189.60" width="24.00" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-09: 2 APK downloads</title></rect>
+<rect x="517.17" y="120.00" width="24.00" height="116.00" rx="2" fill="#b9a4ff"><title>2026-12-10: 5 APK downloads</title></rect>
+<rect x="649.50" y="212.80" width="24.00" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-11: 1 APK downloads</title></rect>
+<rect x="781.83" y="234" width="24.00" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-12: 0 APK downloads</title></rect>
+<text x="132.17" y="261" text-anchor="middle" class="muted axis">7 Dec</text>
+<text x="396.83" y="261" text-anchor="middle" class="muted axis">9 Dec</text>
+<text x="793.83" y="261" text-anchor="middle" class="muted axis">12 Dec</text>
+<text x="41" y="291" class="muted" font-size="12">Snapshotted 12 Dec (IST)</text>
 </svg>
