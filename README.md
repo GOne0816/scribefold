@@ -66,3 +66,7 @@ Read the [contribution guide](CONTRIBUTING.md) for setup, testing, and pull requ
 3. Open a [pull request](https://github.com/GOne0816/scribefold/pulls) with the problem, what changed, and how you verified it. Include a screenshot or short recording for visible UI changes.
 
 Start with the [architecture and data guide](docs/DEVELOPMENT.md#architecture-and-data) to find your way around the code. The [table implementation notes](docs/TABLE_BLOCKS.md), [editor controls](docs/EDITOR_PILL_USABILITY.md), and [security design](docs/MASTER_LOCK.md) document individual areas. Bundled fonts and Flutter Quill retain their respective notices under `assets/fonts/` and `third_party/flutter_quill/`.
+
+## License
+
+Scribefold's original source code and documentation are available under the [MIT License](LICENSE). Bundled fonts and Flutter Quill are distributed under the terms in their respective notices in [assets/fonts](assets/fonts/) and [third_party/flutter_quill](third_party/flutter_quill/LICENSE).
