@@ -460,6 +460,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "4.1.2"
+  inline_math_engine:
+    dependency: "direct main"
+    description:
+      name: inline_math_engine
+      sha256: a9681d5a636b51515b9813f90ead8e39cff8d460e6cfd613f07550709be4fe60
+      url: "https://pub.dev"
+    source: hosted
+    version: "0.1.0"
   intl:
     dependency: "direct main"
     description:

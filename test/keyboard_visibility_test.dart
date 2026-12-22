@@ -244,11 +244,26 @@ void main() {
       Calculation.inlineCompletion('Price: ₹(3150+1699) / 2', '=')?.text,
       ' = 2424.5',
     );
+    for (final item in {
+      'Amount 1,200+300': ' = 1500',
+      'Budget ₹1,25,000 + 500': ' = 125500',
+      'Discount 200 × 10%': ' = 20',
+    }.entries) {
+      final completion = Calculation.inlineCompletion(item.key, '=');
+      expect(completion?.text, item.value, reason: item.key);
+      expect(completion?.replaceLength, 0);
+    }
+    expect(Calculation.inlineCompletion('Ticket {{123-456}', '}'), (
+      replaceLength: 10,
+      text: '123-456 = -333',
+    ));
     for (final line in [
+      'Ticket 123-456',
+      'Date 2026-12-22',
+      'Amount 12,34+300',
       'SKU3150+1699',
       'Protein 3150',
       'Protein 3150+',
-      'Amount 1,200+300',
       'Check 15 / 0',
       'URL https://example.test/2+3',
     ]) {

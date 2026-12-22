@@ -26,6 +26,12 @@ The APK supports ARM64 phones running Android 7.0 or later.
 
 You can also set reminders, use backlinks to navigate between related notes, lock selected notes with a master PIN or supported fingerprint, and switch between light, dark, and AMOLED themes. See the [user guide](docs/USER_GUIDE.md) for more workflows.
 
+### Inline calculations
+
+Type `Protein 3150+1699=` in a text block or checklist. Scribefold keeps the label and completes the line as `Protein 3150+1699 = 4849`.
+
+The editor, Calculate blocks, and table totals use [inline_math_engine on pub.dev](https://pub.dev/packages/inline_math_engine). [Try the interactive web demo](https://gone0816.github.io/inline_math_engine/) to change the numbers, see the result, and copy the Dart code without installing anything.
+
 ### Updates, backups, and feedback
 
 - **Update the app.** Download the new signed APK and install it over your existing Scribefold installation. Android requires a matching signing certificate. See the [release history](https://github.com/GOne0816/scribefold/releases) for changes and APK checksums.
