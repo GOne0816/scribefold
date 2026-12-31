@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="908" height="313" viewBox="0 0 908 313" role="img" aria-labelledby="title description">
 <title id="title">Daily Scribefold APK downloads</title>
-<desc id="description">Daily increases between consecutive snapshots. Unobserved days have gaps. Total downloads recorded: 32.</desc>
+<desc id="description">Daily increases between consecutive snapshots. Unobserved days have gaps. Total downloads recorded: 33.</desc>
 <style>text{font-family:system-ui,-apple-system,sans-serif}.fg{fill:#f4efff}.muted{fill:#bdb0cc}.axis{font-size:12px}</style>
 <rect width="908" height="313" rx="20" fill="#171421"/>
 <text x="40" y="57" class="fg" font-weight="650" font-size="27">Daily APK downloads</text>
 <text x="41" y="83" class="muted" font-size="14">GitHub releases • Last 30 days</text>
-<text x="867" y="58" text-anchor="end" fill="#c8b3ff" font-weight="700" font-size="36">32</text>
+<text x="867" y="58" text-anchor="end" fill="#c8b3ff" font-weight="700" font-size="36">33</text>
 <text x="867" y="82" text-anchor="end" class="muted" font-size="13">Total APK downloads</text>
 <path d="M 66 236.00 H 860" stroke="#413852"/>
 <text x="54" y="236.00" dy=".34em" text-anchor="end" class="muted axis">0</text>
@@ -14,31 +14,32 @@
 <path d="M 66 120.00 H 860" stroke="#413852"/>
 <text x="54" y="120.00" dy=".34em" text-anchor="end" class="muted axis">5</text>
 
-<rect x="105.37" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-08: 0 APK downloads</title></rect>
-<rect x="138.45" y="189.60" width="20.51" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-09: 2 APK downloads</title></rect>
-<rect x="171.53" y="120.00" width="20.51" height="116.00" rx="2" fill="#b9a4ff"><title>2026-12-10: 5 APK downloads</title></rect>
-<rect x="204.62" y="212.80" width="20.51" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-11: 1 APK downloads</title></rect>
-<rect x="237.70" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-12: 0 APK downloads</title></rect>
-<rect x="270.78" y="212.80" width="20.51" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-13: 1 APK downloads</title></rect>
-<rect x="303.87" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-14: 0 APK downloads</title></rect>
-<rect x="336.95" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-15: 0 APK downloads</title></rect>
-<rect x="370.03" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-16: 0 APK downloads</title></rect>
-<rect x="403.12" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-17: 0 APK downloads</title></rect>
-<rect x="436.20" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-18: 0 APK downloads</title></rect>
-<rect x="469.28" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-19: 0 APK downloads</title></rect>
-<rect x="502.37" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-20: 0 APK downloads</title></rect>
-<rect x="535.45" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-21: 0 APK downloads</title></rect>
-<rect x="568.53" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-22: 0 APK downloads</title></rect>
-<rect x="601.62" y="166.40" width="20.51" height="69.60" rx="2" fill="#b9a4ff"><title>2026-12-23: 3 APK downloads</title></rect>
-<rect x="634.70" y="189.60" width="20.51" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-24: 2 APK downloads</title></rect>
-<rect x="667.78" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-25: 0 APK downloads</title></rect>
-<rect x="700.87" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-26: 0 APK downloads</title></rect>
-<rect x="733.95" y="212.80" width="20.51" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-27: 1 APK downloads</title></rect>
-<rect x="767.03" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-28: 0 APK downloads</title></rect>
-<rect x="800.12" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-29: 0 APK downloads</title></rect>
-<rect x="833.20" y="234" width="20.51" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-30: 0 APK downloads</title></rect>
-<text x="82.54" y="261" text-anchor="middle" class="muted axis">7 Dec</text>
-<text x="446.46" y="261" text-anchor="middle" class="muted axis">18 Dec</text>
-<text x="843.46" y="261" text-anchor="middle" class="muted axis">30 Dec</text>
-<text x="41" y="291" class="muted" font-size="12">Snapshotted 30 Dec (IST)</text>
+<rect x="103.79" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-08: 0 APK downloads</title></rect>
+<rect x="135.55" y="189.60" width="19.69" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-09: 2 APK downloads</title></rect>
+<rect x="167.31" y="120.00" width="19.69" height="116.00" rx="2" fill="#b9a4ff"><title>2026-12-10: 5 APK downloads</title></rect>
+<rect x="199.07" y="212.80" width="19.69" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-11: 1 APK downloads</title></rect>
+<rect x="230.83" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-12: 0 APK downloads</title></rect>
+<rect x="262.59" y="212.80" width="19.69" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-13: 1 APK downloads</title></rect>
+<rect x="294.35" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-14: 0 APK downloads</title></rect>
+<rect x="326.11" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-15: 0 APK downloads</title></rect>
+<rect x="357.87" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-16: 0 APK downloads</title></rect>
+<rect x="389.63" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-17: 0 APK downloads</title></rect>
+<rect x="421.39" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-18: 0 APK downloads</title></rect>
+<rect x="453.15" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-19: 0 APK downloads</title></rect>
+<rect x="484.91" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-20: 0 APK downloads</title></rect>
+<rect x="516.67" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-21: 0 APK downloads</title></rect>
+<rect x="548.43" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-22: 0 APK downloads</title></rect>
+<rect x="580.19" y="166.40" width="19.69" height="69.60" rx="2" fill="#b9a4ff"><title>2026-12-23: 3 APK downloads</title></rect>
+<rect x="611.95" y="189.60" width="19.69" height="46.40" rx="2" fill="#b9a4ff"><title>2026-12-24: 2 APK downloads</title></rect>
+<rect x="643.71" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-25: 0 APK downloads</title></rect>
+<rect x="675.47" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-26: 0 APK downloads</title></rect>
+<rect x="707.23" y="212.80" width="19.69" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-27: 1 APK downloads</title></rect>
+<rect x="738.99" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-28: 0 APK downloads</title></rect>
+<rect x="770.75" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-29: 0 APK downloads</title></rect>
+<rect x="802.51" y="234" width="19.69" height="2.00" rx="2" fill="#b9a4ff"><title>2026-12-30: 0 APK downloads</title></rect>
+<rect x="834.27" y="212.80" width="19.69" height="23.20" rx="2" fill="#b9a4ff"><title>2026-12-31: 1 APK downloads</title></rect>
+<text x="81.88" y="261" text-anchor="middle" class="muted axis">7 Dec</text>
+<text x="463.00" y="261" text-anchor="middle" class="muted axis">19 Dec</text>
+<text x="844.12" y="261" text-anchor="middle" class="muted axis">31 Dec</text>
+<text x="41" y="291" class="muted" font-size="12">Snapshotted 31 Dec (IST)</text>
 </svg>
